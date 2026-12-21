@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Deselect
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.FormatBold
 import androidx.compose.material.icons.filled.FormatColorReset
@@ -52,8 +53,6 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.TextDecrease
-import androidx.compose.material.icons.filled.TextIncrease
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -85,8 +84,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -107,9 +108,13 @@ import com.example.data.BibleTranslation
 import com.example.data.BibleVerseDetector
 import com.example.data.BibleVerseHighlight
 import com.example.data.BibleVerseRepository
+import com.example.data.CustomBibleTranslation
+import com.example.data.CustomBibleTranslationManager
 import com.example.data.SavedBibleVerse
 import com.example.data.displayNameFor
+import com.example.ui.components.BibleColorWheelDialog
 import com.example.ui.components.BibleVerseAiCard
+import com.example.ui.components.ColorWheelIcon
 import com.example.ui.components.ExpressivePageHeader
 import com.example.ui.i18n.AppLanguageManager
 import com.example.ui.i18n.tr
@@ -130,6 +135,10 @@ fun BibleScreen(
     onExplainVerse: (verseId: String, referenceLabel: String, verseText: String, translationCode: String) -> Unit = { _, _, _, _ -> },
     onClearVerseAi: () -> Unit = {},
     onShowMessage: (String) -> Unit = {},
+    customTranslations: List<CustomBibleTranslation> = emptyList(),
+    isAdmin: Boolean = false,
+    onDownloadCustomTranslation: (CustomBibleTranslation) -> Unit = {},
+    onAdminUploadBibleTranslationClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -138,6 +147,26 @@ fun BibleScreen(
     val listState = rememberLazyListState()
 
     val selectedTranslation by BibleVerseRepository.selectedTranslation.collectAsStateWithLifecycle()
+    val activeCustomCode by CustomBibleTranslationManager.activeCustomTranslationCode.collectAsStateWithLifecycle()
+    val downloadedCustomTranslations by CustomBibleTranslationManager.downloadedTranslations.collectAsStateWithLifecycle()
+    val translationDownloadStates by CustomBibleTranslationManager.downloadStates.collectAsStateWithLifecycle()
+
+    val activeCustomTranslation = remember(activeCustomCode, downloadedCustomTranslations) {
+        activeCustomCode?.let { code -> downloadedCustomTranslations.firstOrNull { it.cleanCode == code } }
+    }
+    val activeTranslationCode = activeCustomTranslation?.cleanCode ?: selectedTranslation.code
+    val activeTranslationDisplayName = activeCustomTranslation?.displayName ?: selectedTranslation.displayName
+    val downloadedCodes = remember(downloadedCustomTranslations) {
+        downloadedCustomTranslations.map { it.cleanCode }.toSet()
+    }
+    val mergedCustomTranslations = remember(customTranslations, downloadedCustomTranslations) {
+        val map = LinkedHashMap<String, CustomBibleTranslation>()
+        customTranslations.forEach { map[it.cleanCode] = it }
+        downloadedCustomTranslations.forEach { local ->
+            if (!map.containsKey(local.cleanCode)) map[local.cleanCode] = local
+        }
+        map.values.sortedBy { it.displayName.lowercase() }
+    }
 
     var currentBookUsfm by rememberSaveable { mutableStateOf("JHN") }
     var currentChapter by rememberSaveable { mutableIntStateOf(1) }
@@ -147,14 +176,15 @@ fun BibleScreen(
     var showBookPicker by remember { mutableStateOf(false) }
     var openPickerOnSavedTab by remember { mutableStateOf(false) }
     var showTranslationPicker by remember { mutableStateOf(false) }
+    var showColorWheelDialog by remember { mutableStateOf(false) }
     var showChapterSearch by rememberSaveable { mutableStateOf(false) }
-    var chapterSearchQuery by rememberSaveable(currentBookUsfm, currentChapter, selectedTranslation.code) {
+    var chapterSearchQuery by rememberSaveable(currentBookUsfm, currentChapter, activeTranslationCode) {
         mutableStateOf("")
     }
     var selectedVerseNumbers by rememberSaveable(
         currentBookUsfm,
         currentChapter,
-        selectedTranslation.code,
+        activeTranslationCode,
         stateSaver = listSaver(
             save = { it.sorted() },
             restore = { it.toSet() }
@@ -192,6 +222,7 @@ fun BibleScreen(
             val boldText: Boolean
         )
         val initial = withContext(Dispatchers.IO) {
+            CustomBibleTranslationManager.ensureLoaded(appCtx)
             InitialBibleState(
                 lastPassage = BibleVerseRepository.getLastReadPassage(appCtx),
                 saved = BibleVerseRepository.getSavedVerses(appCtx),
@@ -240,8 +271,12 @@ fun BibleScreen(
     var isLoading by remember { mutableStateOf(true) }
     var errorResult by remember { mutableStateOf<BibleChapterFetchResult.Error?>(null) }
 
-    val referenceLabel = remember(currentBook, currentChapter, selectedTranslation) {
-        "${currentBook.displayNameFor(selectedTranslation)} $currentChapter"
+    val activeBookDisplayName = remember(currentBook, selectedTranslation, activeCustomTranslation) {
+        if (activeCustomTranslation != null) currentBook.englishName
+        else currentBook.displayNameFor(selectedTranslation)
+    }
+    val referenceLabel = remember(activeBookDisplayName, currentChapter) {
+        "$activeBookDisplayName $currentChapter"
     }
     val chapterUrl = remember(currentBook, currentChapter, selectedTranslation) {
         BibleVerseRepository.bibleComUrlForChapter(currentBook, currentChapter, selectedTranslation)
@@ -309,9 +344,54 @@ fun BibleScreen(
         }
     }
 
-    LaunchedEffect(currentBook.usfmCode, currentChapter, selectedTranslation, forceRefreshNonce, hasLoadedInitialPassage) {
+    LaunchedEffect(
+        currentBook.usfmCode,
+        currentChapter,
+        selectedTranslation,
+        activeCustomTranslation?.cleanCode,
+        forceRefreshNonce,
+        hasLoadedInitialPassage
+    ) {
         if (!hasLoadedInitialPassage) return@LaunchedEffect
         val appCtx = context.applicationContext ?: context
+        val customMeta = activeCustomTranslation
+        if (customMeta != null) {
+            errorResult = null
+            isLoading = true
+            val offlineResult = withContext(Dispatchers.IO) {
+                CustomBibleTranslationManager.loadChapterOffline(
+                    context = appCtx,
+                    code = customMeta.cleanCode,
+                    book = currentBook,
+                    chapter = currentChapter
+                )
+            }
+            when (offlineResult) {
+                is BibleChapterFetchResult.Success -> {
+                    chapterData = offlineResult
+                    errorResult = null
+                    listState.scrollToItem(0)
+                }
+                is BibleChapterFetchResult.Error -> {
+                    chapterData = null
+                    errorResult = offlineResult
+                }
+                null -> {
+                    chapterData = null
+                    errorResult = BibleChapterFetchResult.Error(
+                        referenceLabel = referenceLabel,
+                        message = AppLanguageManager.tr(
+                            "Fail terjemahan ${customMeta.cleanCode} belum dimuat turun.",
+                            "Translation ${customMeta.cleanCode} is not downloaded."
+                        ),
+                        sourceUrl = customMeta.downloadUrl
+                    )
+                }
+            }
+            isLoading = false
+            return@LaunchedEffect
+        }
+
         val force = forceRefreshNonce > 0
         val cached = withContext(Dispatchers.IO) {
             BibleVerseRepository.ensureTranslationLoaded(appCtx)
@@ -366,25 +446,9 @@ fun BibleScreen(
     ) {
         ExpressivePageHeader(
             title = tr("Alkitab", "Bible"),
-            subtitle = "${selectedTranslation.displayName} (${selectedTranslation.code})",
+            subtitle = "$activeTranslationDisplayName ($activeTranslationCode)" +
+                if (activeCustomTranslation != null) " • ${tr("Luar Talian", "Offline")}" else "",
             trailing = {
-                IconButton(
-                    onClick = {
-                        showChapterSearch = !showChapterSearch
-                        if (!showChapterSearch) chapterSearchQuery = ""
-                    },
-                    modifier = Modifier.testTag("bible_search_toggle_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Search,
-                        contentDescription = tr("Cari dalam fasal", "Search in chapter"),
-                        tint = if (showChapterSearch) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        }
-                    )
-                }
                 IconButton(
                     onClick = {
                         openPickerOnSavedTab = true
@@ -429,8 +493,205 @@ fun BibleScreen(
             modifier = Modifier
                 .widthIn(max = 760.dp)
                 .align(Alignment.CenterHorizontally)
-                .padding(start = 16.dp, end = 8.dp, top = 16.dp, bottom = 10.dp)
+                .padding(start = 16.dp, end = 8.dp, top = 16.dp, bottom = 6.dp)
         )
+
+        // Hoist selection state so the action bar can overlay both control bars
+        val activeChapter = chapterData
+        val activeSelectedVerses = remember(selectedVerseNumbers, activeChapter) {
+            if (selectedVerseNumbers.isEmpty()) return@remember emptyList()
+            activeChapter?.verses?.filter { it.first in selectedVerseNumbers }.orEmpty()
+        }
+        val selectedVerseIds = remember(activeSelectedVerses, activeTranslationCode, currentBook.usfmCode, currentChapter) {
+            activeSelectedVerses.map { (num, _) -> "$activeTranslationCode|${currentBook.usfmCode}|$currentChapter|$num" }
+        }
+        val formattedSelectionRange = remember(activeSelectedVerses) {
+            formatVerseNumberRanges(activeSelectedVerses.map { it.first })
+        }
+        val selectionReferenceLabel = remember(referenceLabel, formattedSelectionRange) {
+            if (formattedSelectionRange.isBlank()) referenceLabel else "$referenceLabel:$formattedSelectionRange"
+        }
+        val selectionAiKey = remember(activeTranslationCode, currentBook.usfmCode, currentChapter, activeSelectedVerses) {
+            if (activeSelectedVerses.isEmpty()) ""
+            else "$activeTranslationCode|${currentBook.usfmCode}|$currentChapter|${activeSelectedVerses.joinToString(",") { it.first.toString() }}"
+        }
+
+        val density = LocalDensity.current
+        var controlsHeightPx by remember { mutableIntStateOf(0) }
+
+        Box(
+            modifier = Modifier
+                .widthIn(max = 760.dp)
+                .fillMaxWidth()
+                .align(Alignment.CenterHorizontally)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onSizeChanged { controlsHeightPx = it.height }
+            ) {
+                // Compact reader tools bar: translation, text size (t / T), bold, and search
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp, vertical = 2.dp)
+                        .fillMaxWidth()
+                        .testTag("bible_tools_bar")
+                ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            ) {
+                Surface(
+                    onClick = { showTranslationPicker = true },
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("bible_translation_chip")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Translate,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = activeTranslationCode,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                        Icon(
+                            imageVector = Icons.Filled.KeyboardArrowDown,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val canDecrease = fontScale > NewsReaderPreferences.MIN_FONT_SCALE + 0.01f
+                    val canIncrease = fontScale < NewsReaderPreferences.MAX_FONT_SCALE - 0.01f
+                    val decreaseLabel = tr("Kecilkan teks", "Decrease text size")
+                    val increaseLabel = tr("Besarkan teks", "Increase text size")
+
+                    IconButton(
+                        onClick = {
+                            val next = (fontScale - NewsReaderPreferences.FONT_SCALE_STEP)
+                                .coerceAtLeast(NewsReaderPreferences.MIN_FONT_SCALE)
+                            fontScale = next
+                            NewsReaderPreferences.setFontScale(context, next)
+                            showZoomIndicator = true
+                            zoomIndicatorNonce++
+                        },
+                        enabled = canDecrease,
+                        modifier = Modifier
+                            .semantics { contentDescription = decreaseLabel }
+                            .testTag("bible_font_decrease")
+                    ) {
+                        Text(
+                            text = "t",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            val next = (fontScale + NewsReaderPreferences.FONT_SCALE_STEP)
+                                .coerceAtMost(NewsReaderPreferences.MAX_FONT_SCALE)
+                            fontScale = next
+                            NewsReaderPreferences.setFontScale(context, next)
+                            showZoomIndicator = true
+                            zoomIndicatorNonce++
+                        },
+                        enabled = canIncrease,
+                        modifier = Modifier
+                            .semantics { contentDescription = increaseLabel }
+                            .testTag("bible_font_increase")
+                    ) {
+                        Text(
+                            text = "T",
+                            fontSize = 21.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            val next = !isBoldText
+                            isBoldText = next
+                            NewsReaderPreferences.setBoldTextEnabled(context, next)
+                        },
+                        modifier = Modifier.testTag("bible_bold_toggle")
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (isBoldText) MaterialTheme.colorScheme.primaryContainer
+                                    else Color.Transparent
+                                )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.FormatBold,
+                                contentDescription = tr("Tebalkan teks", "Toggle bold text"),
+                                tint = if (isBoldText) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = {
+                            showChapterSearch = !showChapterSearch
+                            if (!showChapterSearch) chapterSearchQuery = ""
+                        },
+                        modifier = Modifier.testTag("bible_search_toggle_button")
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (showChapterSearch) MaterialTheme.colorScheme.primaryContainer
+                                    else Color.Transparent
+                                )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Search,
+                                contentDescription = tr("Cari dalam fasal", "Search in chapter"),
+                                tint = if (showChapterSearch) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(4.dp))
 
         AnimatedVisibility(visible = showChapterSearch) {
             OutlinedTextField(
@@ -471,9 +732,7 @@ fun BibleScreen(
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier
                     .padding(horizontal = 16.dp, vertical = 6.dp)
-                    .widthIn(max = 760.dp)
                     .fillMaxWidth()
-                    .align(Alignment.CenterHorizontally)
                     .testTag("bible_chapter_search_input")
             )
         }
@@ -485,262 +744,174 @@ fun BibleScreen(
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
             modifier = Modifier
                 .padding(horizontal = 16.dp)
-                .widthIn(max = 760.dp)
                 .fillMaxWidth()
-                .align(Alignment.CenterHorizontally)
         ) {
-            Column(
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.fillMaxWidth()
+                IconButton(
+                    onClick = { goToPreviousChapter() },
+                    enabled = canGoPrev,
+                    modifier = Modifier.testTag("bible_prev_chapter_button")
                 ) {
-                    IconButton(
-                        onClick = { goToPreviousChapter() },
-                        enabled = canGoPrev,
-                        modifier = Modifier.testTag("bible_prev_chapter_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                            contentDescription = tr("Fasal sebelumnya", "Previous chapter")
-                        )
-                    }
-
-                    Surface(
-                        onClick = {
-                            openPickerOnSavedTab = false
-                            showBookPicker = true
-                        },
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .testTag("bible_book_chapter_selector")
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.AutoStories,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = referenceLabel,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Icon(
-                                imageVector = Icons.Filled.KeyboardArrowDown,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-
-                    IconButton(
-                        onClick = { goToNextChapter() },
-                        enabled = canGoNext,
-                        modifier = Modifier.testTag("bible_next_chapter_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = tr("Fasal seterusnya", "Next chapter")
-                        )
-                    }
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Surface(
-                        onClick = { showTranslationPicker = true },
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("bible_translation_chip")
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Translate,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = selectedTranslation.code,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Icon(
-                                imageVector = Icons.Filled.KeyboardArrowDown,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
-
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(
-                            onClick = {
-                                val next = (fontScale - NewsReaderPreferences.FONT_SCALE_STEP)
-                                    .coerceAtLeast(NewsReaderPreferences.MIN_FONT_SCALE)
-                                fontScale = next
-                                NewsReaderPreferences.setFontScale(context, next)
-                                showZoomIndicator = true
-                                zoomIndicatorNonce++
-                            },
-                            enabled = fontScale > NewsReaderPreferences.MIN_FONT_SCALE + 0.01f,
-                            modifier = Modifier.testTag("bible_font_decrease")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.TextDecrease,
-                                contentDescription = tr("Kecilkan teks", "Decrease text size"),
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable {
-                                    fontScale = NewsReaderPreferences.DEFAULT_FONT_SCALE
-                                    NewsReaderPreferences.setFontScale(context, NewsReaderPreferences.DEFAULT_FONT_SCALE)
-                                    showZoomIndicator = true
-                                    zoomIndicatorNonce++
-                                }
-                                .padding(horizontal = 4.dp)
-                                .testTag("bible_font_scale_reset")
-                        ) {
-                            Text(
-                                text = "${(fontScale * 100).roundToInt()}%",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        IconButton(
-                            onClick = {
-                                val next = (fontScale + NewsReaderPreferences.FONT_SCALE_STEP)
-                                    .coerceAtMost(NewsReaderPreferences.MAX_FONT_SCALE)
-                                fontScale = next
-                                NewsReaderPreferences.setFontScale(context, next)
-                                showZoomIndicator = true
-                                zoomIndicatorNonce++
-                            },
-                            enabled = fontScale < NewsReaderPreferences.MAX_FONT_SCALE - 0.01f,
-                            modifier = Modifier.testTag("bible_font_increase")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.TextIncrease,
-                                contentDescription = tr("Besarkan teks", "Increase text size"),
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        IconButton(
-                            onClick = {
-                                val next = !isBoldText
-                                isBoldText = next
-                                NewsReaderPreferences.setBoldTextEnabled(context, next)
-                            },
-                            modifier = Modifier.testTag("bible_bold_toggle")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.FormatBold,
-                                contentDescription = tr("Tebalkan teks", "Toggle bold text"),
-                                tint = if (isBoldText) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Inline selected verse(s) action bar
-        val activeChapter = chapterData
-        val activeSelectedVerses = remember(selectedVerseNumbers, activeChapter) {
-            if (selectedVerseNumbers.isEmpty()) return@remember emptyList()
-            activeChapter?.verses?.filter { it.first in selectedVerseNumbers }.orEmpty()
-        }
-        val selectedVerseIds = remember(activeSelectedVerses, selectedTranslation.code, currentBook.usfmCode, currentChapter) {
-            activeSelectedVerses.map { (num, _) -> "${selectedTranslation.code}|${currentBook.usfmCode}|$currentChapter|$num" }
-        }
-        val formattedSelectionRange = remember(activeSelectedVerses) {
-            formatVerseNumberRanges(activeSelectedVerses.map { it.first })
-        }
-        val selectionReferenceLabel = remember(referenceLabel, formattedSelectionRange) {
-            if (formattedSelectionRange.isBlank()) referenceLabel else "$referenceLabel:$formattedSelectionRange"
-        }
-        val selectionAiKey = remember(selectedTranslation.code, currentBook.usfmCode, currentChapter, activeSelectedVerses) {
-            if (activeSelectedVerses.isEmpty()) ""
-            else "${selectedTranslation.code}|${currentBook.usfmCode}|$currentChapter|${activeSelectedVerses.joinToString(",") { it.first.toString() }}"
-        }
-
-        AnimatedVisibility(visible = activeSelectedVerses.isNotEmpty()) {
-            if (activeSelectedVerses.isNotEmpty()) {
-                val selectionCount = activeSelectedVerses.size
-                val allSaved = selectedVerseIds.all { it in savedVerseIds }
-                val activeHighlights = selectedVerseIds.mapNotNull { highlightsById[it] }
-                val commonHighlightColor = if (
-                    activeHighlights.size == selectionCount &&
-                    activeHighlights.map { it.color }.distinct().size == 1
-                ) {
-                    activeHighlights.first().color
-                } else {
-                    null
-                }
-                val anyHighlighted = activeHighlights.isNotEmpty()
-                val formattedQuote = formatMultiVerseQuote(
-                    selectionRef = selectionReferenceLabel,
-                    verses = activeSelectedVerses,
-                    translationCode = selectedTranslation.code
-                )
-                val combinedVerseTextForAi = if (selectionCount == 1) {
-                    activeSelectedVerses.first().second
-                } else {
-                    activeSelectedVerses.joinToString(" ") { (num, text) -> "[$num] $text" }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                        contentDescription = tr("Fasal sebelumnya", "Previous chapter")
+                    )
                 }
 
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.tertiaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                    onClick = {
+                        openPickerOnSavedTab = false
+                        showBookPicker = true
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier
-                        .padding(horizontal = 16.dp, vertical = 6.dp)
-                        .widthIn(max = 760.dp)
-                        .fillMaxWidth()
-                        .align(Alignment.CenterHorizontally)
-                        .testTag("bible_verse_action_bar")
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("bible_book_chapter_selector")
                 ) {
-                    val clearSelection = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.AutoStories,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = referenceLabel,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Icon(
+                            imageVector = Icons.Filled.KeyboardArrowDown,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+
+                IconButton(
+                    onClick = { goToNextChapter() },
+                    enabled = canGoNext,
+                    modifier = Modifier.testTag("bible_next_chapter_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = tr("Fasal seterusnya", "Next chapter")
+                    )
+                }
+            }
+        }
+            }
+
+            // Overlay selected verse(s) action bar directly above both control bars
+            androidx.compose.animation.AnimatedVisibility(
+                visible = activeSelectedVerses.isNotEmpty(),
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.TopCenter)
+            ) {
+                if (activeSelectedVerses.isNotEmpty()) {
+                    val selectionCount = activeSelectedVerses.size
+                    val allSaved = selectedVerseIds.all { it in savedVerseIds }
+                    val activeHighlights = selectedVerseIds.mapNotNull { highlightsById[it] }
+                    val commonHighlightColorCode = if (
+                        activeHighlights.size == selectionCount &&
+                        activeHighlights.map { it.colorCode.uppercase() }.distinct().size == 1
+                    ) {
+                        activeHighlights.first().colorCode
+                    } else {
+                        null
+                    }
+                    val anyHighlighted = activeHighlights.isNotEmpty()
+                    val formattedQuote = formatMultiVerseQuote(
+                        selectionRef = selectionReferenceLabel,
+                        verses = activeSelectedVerses,
+                        translationCode = activeTranslationCode
+                    )
+                    val combinedVerseTextForAi = if (selectionCount == 1) {
+                        activeSelectedVerses.first().second
+                    } else {
+                        activeSelectedVerses.joinToString(" ") { (num, text) -> "[$num] $text" }
+                    }
+                    val minOverlayHeight = with(density) { controlsHeightPx.toDp() }
+
+                    val applyHighlightColorCode: (String?) -> Unit = { nextColorCode ->
+                        val prev = highlightedVerses
+                        val updated = BibleVerseRepository.setVersesHighlightBatchByColorCode(
+                            context = context,
+                            book = currentBook,
+                            chapter = currentChapter,
+                            verses = activeSelectedVerses,
+                            translationCode = activeTranslationCode,
+                            bookDisplayName = activeBookDisplayName,
+                            colorCode = nextColorCode
+                        )
+                        highlightedVerses = updated
+                        val prevById = prev.associateBy { it.id }
+                        val updatedIds = updated.map { it.id }.toSet()
+                        val addedOrUpdated = updated.filter {
+                            val old = prevById[it.id]
+                            old == null || it.updatedAtMillis > old.updatedAtMillis || it.colorCode != old.colorCode
+                        }
+                        val removedIds = prev.map { it.id }.filterNot { it in updatedIds }
+                        onSyncHighlightsChange(updated, addedOrUpdated, removedIds)
+                        onShowMessage(
+                            if (nextColorCode == null) {
+                                if (selectionCount == 1) {
+                                    AppLanguageManager.tr("Sorotan dibuang.", "Highlight removed.")
+                                } else {
+                                    AppLanguageManager.tr(
+                                        "Sorotan dibuang untuk $selectionCount ayat.",
+                                        "Highlights removed for $selectionCount verses."
+                                    )
+                                }
+                            } else {
+                                if (selectionCount == 1) {
+                                    AppLanguageManager.tr("Ayat disorot.", "Verse highlighted.")
+                                } else {
+                                    AppLanguageManager.tr(
+                                        "$selectionCount ayat disorot.",
+                                        "$selectionCount verses highlighted."
+                                    )
+                                }
+                            }
+                        )
                         selectedVerseNumbers = emptySet()
                         if (verseAiState.verseId == selectionAiKey) onClearVerseAi()
                     }
+
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                        shadowElevation = 6.dp,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                        modifier = Modifier
+                            .padding(horizontal = 16.dp)
+                            .fillMaxWidth()
+                            .heightIn(min = minOverlayHeight)
+                            .testTag("bible_verse_action_bar")
+                    ) {
+                        val clearSelection = {
+                            selectedVerseNumbers = emptySet()
+                            if (verseAiState.verseId == selectionAiKey) onClearVerseAi()
+                        }
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -768,13 +939,27 @@ fun BibleScreen(
                                     )
                                 }
                             }
+                            if (selectionCount > 1) {
+                                IconButton(
+                                    onClick = clearSelection,
+                                    modifier = Modifier.testTag("bible_verse_deselect_all_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Deselect,
+                                        contentDescription = tr(
+                                            "Nyahpilih semua ($selectionCount)",
+                                            "Deselect all ($selectionCount)"
+                                        )
+                                    )
+                                }
+                            }
                             IconButton(
                                 onClick = {
                                     onExplainVerse(
                                         selectionAiKey,
                                         selectionReferenceLabel,
                                         combinedVerseTextForAi,
-                                        selectedTranslation.code
+                                        activeTranslationCode
                                     )
                                 },
                                 modifier = Modifier.testTag("bible_verse_ai_button")
@@ -789,12 +974,13 @@ fun BibleScreen(
                                 onClick = {
                                     val shouldSave = !allSaved
                                     val prev = savedVerses
-                                    val updated = BibleVerseRepository.setVersesSavedBatch(
+                                    val updated = BibleVerseRepository.setVersesSavedBatchByCode(
                                         context = context,
                                         book = currentBook,
                                         chapter = currentChapter,
                                         verses = activeSelectedVerses,
-                                        translation = selectedTranslation,
+                                        translationCode = activeTranslationCode,
+                                        bookDisplayName = activeBookDisplayName,
                                         save = shouldSave
                                     )
                                     savedVerses = updated
@@ -874,181 +1060,96 @@ fun BibleScreen(
                             }
                         }
 
-                        // Highlight color chooser row
-                        LazyRow(
+                        // Highlight color wheel chooser row
+                        Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            contentPadding = PaddingValues(start = 14.dp, end = 8.dp, bottom = 6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .padding(start = 14.dp, end = 8.dp, bottom = 6.dp)
                                 .testTag("bible_highlight_color_row")
                         ) {
-                            item(key = "highlight_label") {
-                                Text(
-                                    text = tr("Sorot:", "Highlight:"),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f),
-                                    modifier = Modifier.padding(end = 6.dp)
-                                )
-                            }
-                            items(BibleHighlightColor.entries, key = { it.code }) { colorOption ->
-                                val isActive = commonHighlightColor == colorOption
-                                val colorLabel = tr(colorOption.labelMs, colorOption.labelEn)
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .clip(CircleShape)
-                                        .clickable {
-                                            val nextColor = if (isActive) null else colorOption
-                                            val prev = highlightedVerses
-                                            val updated = BibleVerseRepository.setVersesHighlightBatch(
-                                                context = context,
-                                                book = currentBook,
-                                                chapter = currentChapter,
-                                                verses = activeSelectedVerses,
-                                                translation = selectedTranslation,
-                                                color = nextColor
-                                            )
-                                            highlightedVerses = updated
-                                            val prevById = prev.associateBy { it.id }
-                                            val updatedIds = updated.map { it.id }.toSet()
-                                            val addedOrUpdated = updated.filter {
-                                                val old = prevById[it.id]
-                                                old == null || it.updatedAtMillis > old.updatedAtMillis || it.colorCode != old.colorCode
-                                            }
-                                            val removedIds = prev.map { it.id }.filterNot { it in updatedIds }
-                                            onSyncHighlightsChange(updated, addedOrUpdated, removedIds)
-                                            onShowMessage(
-                                                if (nextColor == null) {
-                                                    if (selectionCount == 1) {
-                                                        AppLanguageManager.tr("Sorotan dibuang.", "Highlight removed.")
-                                                    } else {
-                                                        AppLanguageManager.tr(
-                                                            "Sorotan dibuang untuk $selectionCount ayat.",
-                                                            "Highlights removed for $selectionCount verses."
-                                                        )
-                                                    }
-                                                } else {
-                                                    if (selectionCount == 1) {
-                                                        AppLanguageManager.tr("Ayat disorot.", "Verse highlighted.")
-                                                    } else {
-                                                        AppLanguageManager.tr(
-                                                            "$selectionCount ayat disorot.",
-                                                            "$selectionCount verses highlighted."
-                                                        )
-                                                    }
-                                                }
-                                            )
-                                            clearSelection()
-                                        }
-                                        .semantics {
-                                            contentDescription = colorLabel
-                                        }
-                                        .testTag("bible_highlight_swatch_${colorOption.code}")
+                            Text(
+                                text = tr("Sorot:", "Highlight:"),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f)
+                            )
+                            Surface(
+                                onClick = { showColorWheelDialog = true },
+                                shape = RoundedCornerShape(50),
+                                color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.72f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("bible_highlight_color_wheel_button")
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                                 ) {
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier
-                                            .size(28.dp)
-                                            .clip(CircleShape)
-                                            .background(colorOption.swatchColor())
-                                            .border(
-                                                width = if (isActive) 2.5.dp else 1.dp,
-                                                color = if (isActive) {
-                                                    MaterialTheme.colorScheme.onSurface
-                                                } else {
-                                                    Color.Black.copy(alpha = 0.2f)
-                                                },
-                                                shape = CircleShape
-                                            )
-                                    ) {
-                                        if (isActive) {
-                                            Icon(
-                                                imageVector = Icons.Filled.Check,
-                                                contentDescription = null,
-                                                tint = Color.White,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                            if (anyHighlighted) {
-                                item(key = "clear_highlight") {
-                                    IconButton(
-                                        onClick = {
-                                            val prev = highlightedVerses
-                                            val updated = BibleVerseRepository.setVersesHighlightBatch(
-                                                context = context,
-                                                book = currentBook,
-                                                chapter = currentChapter,
-                                                verses = activeSelectedVerses,
-                                                translation = selectedTranslation,
-                                                color = null
-                                            )
-                                            highlightedVerses = updated
-                                            val updatedIds = updated.map { it.id }.toSet()
-                                            val removedIds = prev.map { it.id }.filterNot { it in updatedIds }
-                                            onSyncHighlightsChange(updated, emptyList(), removedIds)
-                                            onShowMessage(
-                                                if (selectionCount == 1) {
-                                                    AppLanguageManager.tr("Sorotan dibuang.", "Highlight removed.")
-                                                } else {
-                                                    AppLanguageManager.tr(
-                                                        "Sorotan dibuang untuk $selectionCount ayat.",
-                                                        "Highlights removed for $selectionCount verses."
-                                                    )
-                                                }
-                                            )
-                                            clearSelection()
-                                        },
-                                        modifier = Modifier.testTag("bible_highlight_clear_button")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Filled.FormatColorReset,
-                                            contentDescription = tr("Buang sorotan", "Clear highlight"),
-                                            modifier = Modifier.size(20.dp)
+                                    ColorWheelIcon(diameter = 24.dp)
+                                    Text(
+                                        text = tr("Roda Warna", "Color Wheel"),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    if (commonHighlightColorCode != null) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(16.dp)
+                                                .clip(CircleShape)
+                                                .background(resolveHighlightSwatchColor(commonHighlightColorCode))
+                                                .border(
+                                                    width = 1.dp,
+                                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f),
+                                                    shape = CircleShape
+                                                )
                                         )
                                     }
                                 }
                             }
-                        }
-
-                        if (selectionCount > 1) {
-                            Row(
-                                horizontalArrangement = Arrangement.End,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 8.dp, vertical = 2.dp)
-                            ) {
-                                TextButton(
-                                    onClick = clearSelection,
-                                    modifier = Modifier
-                                        .heightIn(min = 48.dp)
-                                        .testTag("bible_verse_deselect_all_button")
+                            Spacer(modifier = Modifier.weight(1f))
+                            if (anyHighlighted) {
+                                IconButton(
+                                    onClick = { applyHighlightColorCode(null) },
+                                    modifier = Modifier.testTag("bible_highlight_clear_button")
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Filled.Close,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = tr(
-                                            "Nyahpilih semua ($selectionCount)",
-                                            "Deselect all ($selectionCount)"
-                                        ),
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.SemiBold
+                                        imageVector = Icons.Filled.FormatColorReset,
+                                        contentDescription = tr("Buang sorotan", "Clear highlight"),
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 }
                             }
                         }
                     }
+
+                    if (showColorWheelDialog) {
+                        val initialWheelColor = commonHighlightColorCode
+                            ?.let { resolveHighlightSwatchColor(it) }
+                            ?: Color(0xFFFFD54F)
+                        BibleColorWheelDialog(
+                            initialColor = initialWheelColor,
+                            previewReference = selectionReferenceLabel,
+                            previewVerseText = combinedVerseTextForAi,
+                            showClearHighlight = anyHighlighted,
+                            onApplyColorHex = { hex ->
+                                showColorWheelDialog = false
+                                applyHighlightColorCode(hex)
+                            },
+                            onClearHighlight = {
+                                showColorWheelDialog = false
+                                applyHighlightColorCode(null)
+                            },
+                            onDismiss = { showColorWheelDialog = false }
+                        )
+                    }
                 }
             }
+        }
         }
 
         val showAiCard = activeSelectedVerses.isNotEmpty() && verseAiState.verseId == selectionAiKey
@@ -1066,7 +1167,7 @@ fun BibleScreen(
                             selectionAiKey,
                             selectionReferenceLabel,
                             combinedText,
-                            selectedTranslation.code
+                            activeTranslationCode
                         )
                     },
                     onCopy = { insight ->
@@ -1134,8 +1235,8 @@ fun BibleScreen(
                         Spacer(modifier = Modifier.height(14.dp))
                         Text(
                             text = tr(
-                                "Memuatkan $referenceLabel (${selectedTranslation.code})…",
-                                "Loading $referenceLabel (${selectedTranslation.code})…"
+                                "Memuatkan $referenceLabel ($activeTranslationCode)…",
+                                "Loading $referenceLabel ($activeTranslationCode)…"
                             ),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1186,14 +1287,16 @@ fun BibleScreen(
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(tr("Cuba Lagi", "Retry"))
                             }
-                            OutlinedButton(onClick = { openExternalBibleCom(err.sourceUrl) }) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("bible.com")
+                            if (activeCustomTranslation == null) {
+                                OutlinedButton(onClick = { openExternalBibleCom(err.sourceUrl) }) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("bible.com")
+                                }
                             }
                         }
                     }
@@ -1286,7 +1389,7 @@ fun BibleScreen(
 
                             items(displayedVerses, key = { it.first }) { (verseNum, verseText) ->
                                 val isSelected = verseNum in selectedVerseNumbers
-                                val verseId = "${selectedTranslation.code}|${currentBook.usfmCode}|$currentChapter|$verseNum"
+                                val verseId = "$activeTranslationCode|${currentBook.usfmCode}|$currentChapter|$verseNum"
                                 val isSaved = verseId in savedVerseIds
 
                                 val annotated = remember(verseNum, verseText, isSaved, isBoldText, fontScale, trimmedSearch, matchBg, matchFg) {
@@ -1331,8 +1434,8 @@ fun BibleScreen(
                                 }
 
                                 val verseHighlight = highlightsById[verseId]
-                                val highlightBg = verseHighlight?.color?.backgroundColor(isDark)
-                                val highlightBorderColor = verseHighlight?.color?.swatchColor()?.copy(alpha = 0.55f)
+                                val highlightBg = verseHighlight?.let { resolveHighlightBackgroundColor(it.colorCode, isDark) }
+                                val highlightBorderColor = verseHighlight?.let { resolveHighlightSwatchColor(it.colorCode).copy(alpha = 0.55f) }
 
                                 Box(
                                     modifier = Modifier
@@ -1442,12 +1545,16 @@ fun BibleScreen(
                                     }
                                 }
                                 Spacer(modifier = Modifier.height(12.dp))
+                                val isExternalBibleCom = activeChapter.sourceUrl.startsWith("https://www.bible.com", ignoreCase = true)
                                 Surface(
                                     shape = RoundedCornerShape(14.dp),
                                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clickable { openExternalBibleCom(activeChapter.sourceUrl) }
+                                        .then(
+                                            if (isExternalBibleCom) Modifier.clickable { openExternalBibleCom(activeChapter.sourceUrl) }
+                                            else Modifier
+                                        )
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
@@ -1461,12 +1568,14 @@ fun BibleScreen(
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis
                                         )
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(18.dp)
-                                        )
+                                        if (isExternalBibleCom) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -1512,8 +1621,16 @@ fun BibleScreen(
             initialSavedTab = openPickerOnSavedTab,
             onSelectPassage = { book, chapter -> navigateToChapter(book.usfmCode, chapter) },
             onSelectSavedVerse = { saved ->
-                val targetTranslation = BibleTranslation.fromCode(saved.translationCode)
-                BibleVerseRepository.setSelectedTranslation(context, targetTranslation)
+                val customMatch = downloadedCustomTranslations.firstOrNull {
+                    it.cleanCode.equals(saved.translationCode, ignoreCase = true)
+                }
+                if (customMatch != null) {
+                    CustomBibleTranslationManager.setActiveCustomTranslation(context, customMatch.cleanCode)
+                } else {
+                    CustomBibleTranslationManager.setActiveCustomTranslation(context, null)
+                    val targetTranslation = BibleTranslation.fromCode(saved.translationCode)
+                    BibleVerseRepository.setSelectedTranslation(context, targetTranslation)
+                }
                 navigateToChapter(saved.usfmBook, saved.chapter)
                 selectedVerseNumbers = setOf(saved.verseNumber)
             },
@@ -1521,13 +1638,15 @@ fun BibleScreen(
                 val targetBook = BibleVerseDetector.bookByUsfm(saved.usfmBook)
                 if (targetBook != null) {
                     val prev = savedVerses
-                    val updated = BibleVerseRepository.toggleSavedVerse(
+                    val isCustomCode = BibleTranslation.entries.none { it.code.equals(saved.translationCode, ignoreCase = true) }
+                    val updated = BibleVerseRepository.toggleSavedVerseByCode(
                         context = context,
                         book = targetBook,
                         chapter = saved.chapter,
                         verseNumber = saved.verseNumber,
                         text = saved.text,
-                        translation = BibleTranslation.fromCode(saved.translationCode)
+                        translationCode = saved.translationCode,
+                        bookDisplayName = if (isCustomCode) targetBook.englishName else targetBook.displayNameFor(BibleTranslation.fromCode(saved.translationCode))
                     )
                     savedVerses = updated
                     val updatedIds = updated.map { it.id }.toSet()
@@ -1537,8 +1656,16 @@ fun BibleScreen(
                 }
             },
             onSelectHighlightedVerse = { highlight ->
-                val targetTranslation = BibleTranslation.fromCode(highlight.translationCode)
-                BibleVerseRepository.setSelectedTranslation(context, targetTranslation)
+                val customMatch = downloadedCustomTranslations.firstOrNull {
+                    it.cleanCode.equals(highlight.translationCode, ignoreCase = true)
+                }
+                if (customMatch != null) {
+                    CustomBibleTranslationManager.setActiveCustomTranslation(context, customMatch.cleanCode)
+                } else {
+                    CustomBibleTranslationManager.setActiveCustomTranslation(context, null)
+                    val targetTranslation = BibleTranslation.fromCode(highlight.translationCode)
+                    BibleVerseRepository.setSelectedTranslation(context, targetTranslation)
+                }
                 navigateToChapter(highlight.usfmBook, highlight.chapter)
                 selectedVerseNumbers = setOf(highlight.verseNumber)
             },
@@ -1546,13 +1673,15 @@ fun BibleScreen(
                 val targetBook = BibleVerseDetector.bookByUsfm(highlight.usfmBook)
                 if (targetBook != null) {
                     val prev = highlightedVerses
-                    val updated = BibleVerseRepository.setVerseHighlight(
+                    val isCustomCode = BibleTranslation.entries.none { it.code.equals(highlight.translationCode, ignoreCase = true) }
+                    val updated = BibleVerseRepository.setVerseHighlightByCode(
                         context = context,
                         book = targetBook,
                         chapter = highlight.chapter,
                         verseNumber = highlight.verseNumber,
                         text = highlight.text,
-                        translation = BibleTranslation.fromCode(highlight.translationCode),
+                        translationCode = highlight.translationCode,
+                        bookDisplayName = if (isCustomCode) targetBook.englishName else targetBook.displayNameFor(BibleTranslation.fromCode(highlight.translationCode)),
                         color = null
                     )
                     highlightedVerses = updated
@@ -1571,9 +1700,30 @@ fun BibleScreen(
     if (showTranslationPicker) {
         BibleTranslationPickerSheet(
             selectedTranslation = selectedTranslation,
+            activeCustomCode = activeCustomTranslation?.cleanCode,
+            customTranslations = mergedCustomTranslations,
+            downloadedCodes = downloadedCodes,
+            downloadStates = translationDownloadStates,
+            isAdmin = isAdmin,
             onSelect = { translation ->
+                CustomBibleTranslationManager.setActiveCustomTranslation(context, null)
                 BibleVerseRepository.setSelectedTranslation(context, translation)
             },
+            onSelectCustom = { custom ->
+                CustomBibleTranslationManager.setActiveCustomTranslation(context, custom.cleanCode)
+                onClearVerseAi()
+            },
+            onDownloadCustom = onDownloadCustomTranslation,
+            onDeleteLocalCustom = { custom ->
+                CustomBibleTranslationManager.deleteLocalTranslation(context, custom.cleanCode)
+                onShowMessage(
+                    AppLanguageManager.tr(
+                        "Salinan luar talian ${custom.cleanCode} dibuang.",
+                        "Offline copy of ${custom.cleanCode} removed."
+                    )
+                )
+            },
+            onAdminUploadClick = onAdminUploadBibleTranslationClick,
             onDismiss = { showTranslationPicker = false }
         )
     }

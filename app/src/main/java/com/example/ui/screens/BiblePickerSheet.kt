@@ -27,13 +27,20 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -54,8 +61,11 @@ import androidx.compose.ui.unit.dp
 import com.example.data.BibleBookEntry
 import com.example.data.BibleTranslation
 import com.example.data.BibleVerseDetector
+import com.example.data.CustomBibleTranslation
 import com.example.data.SavedBibleVerse
+import com.example.data.TranslationDownloadState
 import com.example.data.displayNameFor
+import com.example.data.formatApkByteSize
 import com.example.ui.i18n.tr
 
 import androidx.compose.foundation.background
@@ -143,6 +153,23 @@ internal fun BibleHighlightColor.backgroundColor(isDark: Boolean): androidx.comp
     BibleHighlightColor.PINK -> if (isDark) BibleHighlightPinkDark else BibleHighlightPinkLight
     BibleHighlightColor.ORANGE -> if (isDark) BibleHighlightOrangeDark else BibleHighlightOrangeLight
     BibleHighlightColor.PURPLE -> if (isDark) BibleHighlightPurpleDark else BibleHighlightPurpleLight
+}
+
+internal fun resolveHighlightSwatchColor(colorCode: String): androidx.compose.ui.graphics.Color {
+    BibleHighlightColor.fromCode(colorCode)?.let { return it.swatchColor() }
+    val normalized = BibleHighlightColor.normalizeColorCode(colorCode)
+    if (normalized != null && normalized.startsWith("#")) {
+        return runCatching {
+            androidx.compose.ui.graphics.Color(android.graphics.Color.parseColor(normalized))
+        }.getOrDefault(BibleHighlightYellowSwatch)
+    }
+    return BibleHighlightYellowSwatch
+}
+
+internal fun resolveHighlightBackgroundColor(colorCode: String, isDark: Boolean): androidx.compose.ui.graphics.Color {
+    BibleHighlightColor.fromCode(colorCode)?.let { return it.backgroundColor(isDark) }
+    val swatch = resolveHighlightSwatchColor(colorCode)
+    return swatch.copy(alpha = if (isDark) 0.28f else 0.22f)
 }
 
 private enum class BiblePickerMode {
@@ -773,16 +800,17 @@ internal fun BibleBookChapterPickerSheet(
                                     )
                                 }
                                 items(highlightsInGroup, key = { it.id }) { highlight ->
-                                    val hColor = highlight.color
+                                    val swatchColor = resolveHighlightSwatchColor(highlight.colorCode)
+                                    val bgColor = resolveHighlightBackgroundColor(highlight.colorCode, isDark)
                                     val timeLabel = remember(highlight.updatedAtMillis, appLang) {
                                         formatVerseCreatedDateTime(highlight.updatedAtMillis, appLang)
                                     }
                                     Surface(
                                         shape = RoundedCornerShape(16.dp),
-                                        color = hColor.backgroundColor(isDark),
+                                        color = bgColor,
                                         border = BorderStroke(
                                             1.dp,
-                                            hColor.swatchColor().copy(alpha = 0.55f)
+                                            swatchColor.copy(alpha = 0.55f)
                                         ),
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -802,7 +830,7 @@ internal fun BibleBookChapterPickerSheet(
                                                     .padding(top = 4.dp, end = 10.dp)
                                                     .size(12.dp)
                                                     .clip(CircleShape)
-                                                    .background(hColor.swatchColor())
+                                                    .background(swatchColor)
                                             )
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
@@ -864,7 +892,16 @@ internal fun BibleBookChapterPickerSheet(
 @Composable
 internal fun BibleTranslationPickerSheet(
     selectedTranslation: BibleTranslation,
+    activeCustomCode: String? = null,
+    customTranslations: List<CustomBibleTranslation> = emptyList(),
+    downloadedCodes: Set<String> = emptySet(),
+    downloadStates: Map<String, TranslationDownloadState> = emptyMap(),
+    isAdmin: Boolean = false,
     onSelect: (BibleTranslation) -> Unit,
+    onSelectCustom: (CustomBibleTranslation) -> Unit = {},
+    onDownloadCustom: (CustomBibleTranslation) -> Unit = {},
+    onDeleteLocalCustom: (CustomBibleTranslation) -> Unit = {},
+    onAdminUploadClick: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -873,29 +910,32 @@ internal fun BibleTranslationPickerSheet(
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 28.dp)
+        LazyColumn(
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Text(
-                text = tr("Pilih Terjemahan Alkitab", "Select Bible Translation"),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = tr(
-                    "Pilihan ini turut digunakan untuk rujukan ayat di seluruh aplikasi.",
-                    "This choice is also used for verse popups across the app."
-                ),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-            BibleTranslation.entries.forEachIndexed { index, option ->
-                val selected = option == selectedTranslation
+            item(key = "header") {
+                Column(modifier = Modifier.padding(bottom = 8.dp)) {
+                    Text(
+                        text = tr("Pilih Terjemahan Alkitab", "Select Bible Translation"),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = tr(
+                            "Pilihan ini turut digunakan untuk rujukan ayat di seluruh aplikasi.",
+                            "This choice is also used for verse popups across the app."
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            items(BibleTranslation.entries, key = { "builtin_${it.code}" }) { option ->
+                val selected = activeCustomCode == null && option == selectedTranslation
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = if (selected) {
@@ -954,17 +994,277 @@ internal fun BibleTranslationPickerSheet(
                         if (selected) {
                             Icon(
                                 imageVector = Icons.Filled.Check,
-                                contentDescription = null,
+                                contentDescription = tr("Dipilih", "Selected"),
                                 tint = MaterialTheme.colorScheme.primary
                             )
                         }
                     }
                 }
-                if (index < BibleTranslation.entries.lastIndex) {
-                    HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
-                        modifier = Modifier.padding(vertical = 4.dp)
+            }
+
+            if (customTranslations.isNotEmpty() || isAdmin) {
+                item(key = "custom_header") {
+                    Column(modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)) {
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                            modifier = Modifier.padding(bottom = 12.dp)
+                        )
+                        Text(
+                            text = tr("Terjemahan Tambahan (Muat Turun)", "Uploaded Translations"),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = tr(
+                                "Tekan muat turun untuk baca luar talian (.usfm.zip, SFM, PDB, EPUB, PDF, USFX, YES).",
+                                "Tap download to read offline (.usfm.zip, SFM, PDB, EPUB, PDF, USFX, YES)."
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            if (customTranslations.isEmpty() && isAdmin) {
+                item(key = "custom_empty_admin") {
+                    Text(
+                        text = tr(
+                            "Belum ada fail Alkitab dimuat naik.",
+                            "No custom Bible translations uploaded yet."
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 8.dp)
                     )
+                }
+            }
+
+            items(customTranslations, key = { "custom_${it.cleanCode}" }) { item ->
+                val code = item.cleanCode
+                val isDownloaded = code in downloadedCodes
+                val isSelected = isDownloaded && activeCustomCode == code
+                val dlState = downloadStates[code]
+                val isDownloading = dlState is TranslationDownloadState.Downloading
+                val isParsing = dlState is TranslationDownloadState.Parsing
+                val dlError = (dlState as? TranslationDownloadState.Error)?.message
+
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (isSelected) {
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerLowest
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 60.dp)
+                        .clickable(enabled = !isDownloading && !isParsing) {
+                            if (isDownloaded) {
+                                onSelectCustom(item)
+                                onDismiss()
+                            } else {
+                                onDownloadCustom(item)
+                            }
+                        }
+                        .testTag("bible_translation_custom_$code")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 10.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.tertiaryContainer
+                                }
+                            ) {
+                                Text(
+                                    text = code,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isSelected) {
+                                        MaterialTheme.colorScheme.onPrimary
+                                    } else {
+                                        MaterialTheme.colorScheme.onTertiaryContainer
+                                    },
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = item.displayName,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = buildString {
+                                        append(item.languageLabel.ifBlank { "Custom" })
+                                        append(" • ")
+                                        append(item.fileFormat.uppercase())
+                                        if (item.fileSizeBytes > 0L) {
+                                            append(" • ")
+                                            append(formatApkByteSize(item.fileSizeBytes))
+                                        }
+                                        if (item.bookCount > 0) {
+                                            append(" • ")
+                                            append("${item.bookCount} ${tr("kitab", "books")}")
+                                        }
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            when {
+                                isDownloading || isParsing -> {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.size(48.dp)
+                                    ) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(22.dp),
+                                            strokeWidth = 2.5.dp
+                                        )
+                                    }
+                                }
+                                isDownloaded -> {
+                                    if (isSelected) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Check,
+                                            contentDescription = tr("Dipilih", "Selected"),
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.padding(end = 4.dp)
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Filled.CloudDone,
+                                            contentDescription = tr("Sedia luar talian", "Downloaded"),
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.padding(end = 4.dp).size(20.dp)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { onDeleteLocalCustom(item) },
+                                        modifier = Modifier.testTag("bible_translation_delete_local_$code")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.DeleteOutline,
+                                            contentDescription = tr("Buang salinan luar talian", "Delete offline copy"),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                else -> {
+                                    IconButton(
+                                        onClick = { onDownloadCustom(item) },
+                                        modifier = Modifier.testTag("bible_translation_download_$code")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Download,
+                                            contentDescription = tr("Muat turun", "Download"),
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (isDownloading) {
+                            val prog = (dlState as TranslationDownloadState.Downloading).progress
+                            Spacer(modifier = Modifier.height(6.dp))
+                            if (prog != null) {
+                                LinearProgressIndicator(
+                                    progress = { prog },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(end = 10.dp)
+                                )
+                            } else {
+                                LinearProgressIndicator(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(end = 10.dp)
+                                )
+                            }
+                            Text(
+                                text = if (prog != null) {
+                                    tr(
+                                        "Memuat turun… ${(prog * 100).toInt()}%",
+                                        "Downloading… ${(prog * 100).toInt()}%"
+                                    )
+                                } else {
+                                    tr("Memuat turun…", "Downloading…")
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(top = 2.dp)
+                            )
+                        } else if (isParsing) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = tr("Memproses fail Alkitab…", "Processing Bible file…"),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        } else if (!dlError.isNullOrBlank()) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(end = 10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.ErrorOutline,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = dlError,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (isAdmin && onAdminUploadClick != null) {
+                item(key = "admin_upload_button") {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    FilledTonalButton(
+                        onClick = {
+                            onDismiss()
+                            onAdminUploadClick()
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("bible_translation_admin_upload_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.CloudUpload,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(tr("Muat Naik Fail Alkitab (Admin)", "Upload Bible File (Admin)"))
+                    }
                 }
             }
         }

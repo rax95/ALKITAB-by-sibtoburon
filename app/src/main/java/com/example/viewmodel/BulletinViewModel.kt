@@ -11,6 +11,7 @@ import com.example.data.AppVersionConfig
 import com.example.data.BibleVerseHighlight
 import com.example.data.BibleVerseRepository
 import com.example.data.BulletinRepository
+import com.example.data.CustomBibleTranslation
 import com.example.data.SavedBibleVerse
 import com.example.data.mergeBibleBookmarks
 import com.example.data.mergeBibleHighlights
@@ -308,6 +309,39 @@ class BulletinViewModel(
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
             initialValue = null
         )
+
+    // Real-time Custom Uploaded Bible Translations (/bible_translations)
+    val customBibleTranslations: StateFlow<List<CustomBibleTranslation>> =
+        repository.observeCustomBibleTranslations(currentUserId)
+            .catch { error ->
+                unwrapOrRethrow("customBibleTranslations", error)
+                emit(emptyList())
+            }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+                initialValue = emptyList()
+            )
+
+    fun saveCustomBibleTranslation(
+        item: CustomBibleTranslation,
+        onResult: (Result<Unit>) -> Unit
+    ) {
+        viewModelScope.launch {
+            val res = repository.saveCustomBibleTranslation(item)
+            onResult(res)
+        }
+    }
+
+    fun deleteCustomBibleTranslation(
+        code: String,
+        onResult: (Result<Unit>) -> Unit
+    ) {
+        viewModelScope.launch {
+            val res = repository.deleteCustomBibleTranslation(code)
+            onResult(res)
+        }
+    }
 
     // Real-time Community Discussions stream (/discussions)
     val discussionsState: StateFlow<UiState<List<DiscussionPost>>> = isAdmin

@@ -79,9 +79,19 @@ enum class BibleHighlightColor(
     PURPLE("PURPLE", "Ungu", "Purple");
 
     companion object {
+        private val HEX_COLOR_REGEX = Regex("^#[0-9A-F]{6}$")
+
         fun fromCode(code: String?): BibleHighlightColor? {
             val clean = code?.trim()?.uppercase(Locale.ROOT).orEmpty()
             return entries.firstOrNull { it.code == clean }
+        }
+
+        fun normalizeColorCode(raw: String?): String? {
+            val clean = raw?.trim()?.uppercase(Locale.ROOT).orEmpty()
+            if (clean.isEmpty()) return null
+            if (entries.any { it.code == clean }) return clean
+            if (HEX_COLOR_REGEX.matches(clean)) return clean
+            return null
         }
     }
 }
@@ -359,8 +369,27 @@ object BibleVerseRepository {
         verseNumber: Int,
         text: String,
         translation: BibleTranslation
+    ): List<SavedBibleVerse> = toggleSavedVerseByCode(
+        context = context,
+        book = book,
+        chapter = chapter,
+        verseNumber = verseNumber,
+        text = text,
+        translationCode = translation.code,
+        bookDisplayName = book.displayNameFor(translation)
+    )
+
+    fun toggleSavedVerseByCode(
+        context: Context,
+        book: BibleBookEntry,
+        chapter: Int,
+        verseNumber: Int,
+        text: String,
+        translationCode: String,
+        bookDisplayName: String
     ): List<SavedBibleVerse> {
-        val id = "${translation.code}|${book.usfmCode}|$chapter|$verseNumber"
+        val cleanCode = translationCode.trim().uppercase(Locale.ROOT).ifBlank { BibleTranslation.DEFAULT.code }
+        val id = "$cleanCode|${book.usfmCode}|$chapter|$verseNumber"
         val current = getSavedVerses(context).toMutableList()
         val existingIdx = current.indexOfFirst { it.id == id }
         if (existingIdx >= 0) {
@@ -373,9 +402,9 @@ object BibleVerseRepository {
                     usfmBook = book.usfmCode,
                     chapter = chapter,
                     verseNumber = verseNumber,
-                    reference = "${book.displayNameFor(translation)} $chapter:$verseNumber",
+                    reference = "$bookDisplayName $chapter:$verseNumber",
                     text = text.trim(),
-                    translationCode = translation.code,
+                    translationCode = cleanCode,
                     savedAtMillis = System.currentTimeMillis()
                 )
             )
@@ -415,8 +444,8 @@ object BibleVerseRepository {
                 val obj = arr.optJSONObject(i) ?: continue
                 val id = obj.optString("id").trim()
                 val text = obj.optString("text").trim()
-                val colorCode = obj.optString("colorCode").trim()
-                if (id.isBlank() || text.isBlank() || BibleHighlightColor.fromCode(colorCode) == null) continue
+                val colorCode = BibleHighlightColor.normalizeColorCode(obj.optString("colorCode")) ?: continue
+                if (id.isBlank() || text.isBlank()) continue
                 out.add(
                     BibleVerseHighlight(
                         id = id,
@@ -443,14 +472,56 @@ object BibleVerseRepository {
         text: String,
         translation: BibleTranslation,
         color: BibleHighlightColor?
+    ): List<BibleVerseHighlight> = setVerseHighlightByCode(
+        context = context,
+        book = book,
+        chapter = chapter,
+        verseNumber = verseNumber,
+        text = text,
+        translationCode = translation.code,
+        bookDisplayName = book.displayNameFor(translation),
+        color = color
+    )
+
+    fun setVerseHighlightByCode(
+        context: Context,
+        book: BibleBookEntry,
+        chapter: Int,
+        verseNumber: Int,
+        text: String,
+        translationCode: String,
+        bookDisplayName: String,
+        color: BibleHighlightColor?
+    ): List<BibleVerseHighlight> = setVerseHighlightByColorCode(
+        context = context,
+        book = book,
+        chapter = chapter,
+        verseNumber = verseNumber,
+        text = text,
+        translationCode = translationCode,
+        bookDisplayName = bookDisplayName,
+        colorCode = color?.code
+    )
+
+    fun setVerseHighlightByColorCode(
+        context: Context,
+        book: BibleBookEntry,
+        chapter: Int,
+        verseNumber: Int,
+        text: String,
+        translationCode: String,
+        bookDisplayName: String,
+        colorCode: String?
     ): List<BibleVerseHighlight> {
-        val id = "${translation.code}|${book.usfmCode}|$chapter|$verseNumber"
+        val cleanCode = translationCode.trim().uppercase(Locale.ROOT).ifBlank { BibleTranslation.DEFAULT.code }
+        val normalizedColor = BibleHighlightColor.normalizeColorCode(colorCode)
+        val id = "$cleanCode|${book.usfmCode}|$chapter|$verseNumber"
         val current = getHighlights(context).toMutableList()
         val existingIdx = current.indexOfFirst { it.id == id }
         if (existingIdx >= 0) {
             current.removeAt(existingIdx)
         }
-        if (color != null) {
+        if (normalizedColor != null) {
             current.add(
                 0,
                 BibleVerseHighlight(
@@ -458,10 +529,10 @@ object BibleVerseRepository {
                     usfmBook = book.usfmCode,
                     chapter = chapter,
                     verseNumber = verseNumber,
-                    reference = "${book.displayNameFor(translation)} $chapter:$verseNumber",
+                    reference = "$bookDisplayName $chapter:$verseNumber",
                     text = text.trim(),
-                    translationCode = translation.code,
-                    colorCode = color.code,
+                    translationCode = cleanCode,
+                    colorCode = normalizedColor,
                     updatedAtMillis = System.currentTimeMillis()
                 )
             )
@@ -498,21 +569,40 @@ object BibleVerseRepository {
         verses: List<Pair<Int, String>>,
         translation: BibleTranslation,
         save: Boolean
+    ): List<SavedBibleVerse> = setVersesSavedBatchByCode(
+        context = context,
+        book = book,
+        chapter = chapter,
+        verses = verses,
+        translationCode = translation.code,
+        bookDisplayName = book.displayNameFor(translation),
+        save = save
+    )
+
+    fun setVersesSavedBatchByCode(
+        context: Context,
+        book: BibleBookEntry,
+        chapter: Int,
+        verses: List<Pair<Int, String>>,
+        translationCode: String,
+        bookDisplayName: String,
+        save: Boolean
     ): List<SavedBibleVerse> {
         if (verses.isEmpty()) return getSavedVerses(context)
-        val idsToUpdate = verses.map { (num, _) -> "${translation.code}|${book.usfmCode}|$chapter|$num" }.toSet()
+        val cleanCode = translationCode.trim().uppercase(Locale.ROOT).ifBlank { BibleTranslation.DEFAULT.code }
+        val idsToUpdate = verses.map { (num, _) -> "$cleanCode|${book.usfmCode}|$chapter|$num" }.toSet()
         val current = getSavedVerses(context).filterNot { it.id in idsToUpdate }.toMutableList()
         if (save) {
             val now = System.currentTimeMillis()
             val newItems = verses.sortedBy { it.first }.mapIndexed { index, (num, text) ->
                 SavedBibleVerse(
-                    id = "${translation.code}|${book.usfmCode}|$chapter|$num",
+                    id = "$cleanCode|${book.usfmCode}|$chapter|$num",
                     usfmBook = book.usfmCode,
                     chapter = chapter,
                     verseNumber = num,
-                    reference = "${book.displayNameFor(translation)} $chapter:$num",
+                    reference = "$bookDisplayName $chapter:$num",
                     text = text.trim(),
-                    translationCode = translation.code,
+                    translationCode = cleanCode,
                     savedAtMillis = now + (verses.size - index)
                 )
             }
@@ -549,22 +639,60 @@ object BibleVerseRepository {
         verses: List<Pair<Int, String>>,
         translation: BibleTranslation,
         color: BibleHighlightColor?
+    ): List<BibleVerseHighlight> = setVersesHighlightBatchByCode(
+        context = context,
+        book = book,
+        chapter = chapter,
+        verses = verses,
+        translationCode = translation.code,
+        bookDisplayName = book.displayNameFor(translation),
+        color = color
+    )
+
+    fun setVersesHighlightBatchByCode(
+        context: Context,
+        book: BibleBookEntry,
+        chapter: Int,
+        verses: List<Pair<Int, String>>,
+        translationCode: String,
+        bookDisplayName: String,
+        color: BibleHighlightColor?
+    ): List<BibleVerseHighlight> = setVersesHighlightBatchByColorCode(
+        context = context,
+        book = book,
+        chapter = chapter,
+        verses = verses,
+        translationCode = translationCode,
+        bookDisplayName = bookDisplayName,
+        colorCode = color?.code
+    )
+
+    fun setVersesHighlightBatchByColorCode(
+        context: Context,
+        book: BibleBookEntry,
+        chapter: Int,
+        verses: List<Pair<Int, String>>,
+        translationCode: String,
+        bookDisplayName: String,
+        colorCode: String?
     ): List<BibleVerseHighlight> {
         if (verses.isEmpty()) return getHighlights(context)
-        val idsToUpdate = verses.map { (num, _) -> "${translation.code}|${book.usfmCode}|$chapter|$num" }.toSet()
+        val cleanCode = translationCode.trim().uppercase(Locale.ROOT).ifBlank { BibleTranslation.DEFAULT.code }
+        val normalizedColor = BibleHighlightColor.normalizeColorCode(colorCode)
+        val idsToUpdate = verses.map { (num, _) -> "$cleanCode|${book.usfmCode}|$chapter|$num" }.toSet()
         val current = getHighlights(context).filterNot { it.id in idsToUpdate }.toMutableList()
-        if (color != null) {
+        if (normalizedColor != null) {
             val now = System.currentTimeMillis()
             val newItems = verses.sortedBy { it.first }.mapIndexed { index, (num, text) ->
                 BibleVerseHighlight(
-                    id = "${translation.code}|${book.usfmCode}|$chapter|$num",
+                    id = "$cleanCode|${book.usfmCode}|$chapter|$num",
                     usfmBook = book.usfmCode,
                     chapter = chapter,
                     verseNumber = num,
-                    reference = "${book.displayNameFor(translation)} $chapter:$num",
+                    reference = "$bookDisplayName $chapter:$num",
                     text = text.trim(),
-                    translationCode = translation.code,
-                    colorCode = color.code,
+                    translationCode = cleanCode,
+                    colorCode = normalizedColor,
                     updatedAtMillis = now + (verses.size - index)
                 )
             }
@@ -651,7 +779,10 @@ object BibleVerseRepository {
         items: List<BibleVerseHighlight>
     ): List<BibleVerseHighlight> {
         val trimmed = items
-            .filter { BibleHighlightColor.fromCode(it.colorCode) != null }
+            .mapNotNull { item ->
+                val valid = BibleHighlightColor.normalizeColorCode(item.colorCode) ?: return@mapNotNull null
+                item.copy(colorCode = valid)
+            }
             .distinctBy { it.id }
             .sortedByDescending { it.updatedAtMillis }
             .take(MAX_HIGHLIGHTED_VERSES)

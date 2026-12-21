@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
+import java.util.Locale
 
 class BulletinRepository(
     private val db: FirebaseFirestore,
@@ -451,10 +452,11 @@ class BulletinRepository(
         val verseNumber = (data["verseNumber"] as? Number)?.toInt() ?: return null
         val reference = (data["reference"] as? String)?.trim().orEmpty()
         val text = (data["text"] as? String)?.trim().orEmpty()
-        val colorCode = (data["colorCode"] as? String)?.trim()?.uppercase().orEmpty()
+        val rawColorCode = (data["colorCode"] as? String)?.trim().orEmpty()
+        val normalizedColor = BibleHighlightColor.normalizeColorCode(rawColorCode)
         val updatedAtMillis = (data["updatedAtMillis"] as? Number)?.toLong() ?: 0L
         if (usfmBook.length !in 2..10 || chapter !in 1..200 || verseNumber !in 1..200 ||
-            reference.isBlank() || text.isBlank() || BibleHighlightColor.fromCode(colorCode) == null
+            reference.isBlank() || text.isBlank() || normalizedColor == null
         ) {
             return null
         }
@@ -466,7 +468,7 @@ class BulletinRepository(
             reference = reference,
             text = text,
             translationCode = translationCode,
-            colorCode = colorCode,
+            colorCode = normalizedColor,
             updatedAtMillis = updatedAtMillis
         )
     }
@@ -492,7 +494,7 @@ class BulletinRepository(
     }
 
     private fun toBibleHighlightPayload(item: BibleVerseHighlight): Map<String, Any>? {
-        val color = BibleHighlightColor.fromCode(item.colorCode) ?: return null
+        val validColor = BibleHighlightColor.normalizeColorCode(item.colorCode) ?: return null
         val usfmBook = item.usfmBook.trim().uppercase()
         val translationCode = item.translationCode.trim().uppercase().ifBlank { BibleTranslation.DEFAULT.code }
         val reference = item.reference.trim().take(120)
@@ -507,7 +509,7 @@ class BulletinRepository(
             "reference" to reference,
             "text" to text,
             "translationCode" to translationCode,
-            "colorCode" to color.code,
+            "colorCode" to validColor,
             "updatedAtMillis" to item.updatedAtMillis.coerceIn(0L, 9_999_999_999_999L),
             "updatedAt" to FieldValue.serverTimestamp()
         )
@@ -669,6 +671,83 @@ class BulletinRepository(
                 logStreamErrorIfActive(uid, error, OperationType.GET, "app_config/version")
                 emit(null)
             }
+
+    // --- CUSTOM BIBLE TRANSLATIONS (/bible_translations/{translationId}) ---
+
+    fun observeCustomBibleTranslations(uid: String?): Flow<List<CustomBibleTranslation>> =
+        db.collection(COLLECTION_BIBLE_TRANSLATIONS)
+            .snapshots()
+            .map { snapshot ->
+                snapshot.toObjects(
+                    CustomBibleTranslation::class.java,
+                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                )
+                    .filter { it.cleanCode.isNotBlank() && isValidTranslationCode(it.cleanCode) }
+                    .sortedBy { it.displayName.lowercase(Locale.ROOT) }
+            }
+            .catch { error ->
+                logStreamErrorIfActive(uid, error, OperationType.LIST, COLLECTION_BIBLE_TRANSLATIONS)
+                emit(emptyList())
+            }
+
+    suspend fun saveCustomBibleTranslation(item: CustomBibleTranslation): Result<Unit> {
+        val uid = auth.currentUser?.uid
+            ?: return Result.failure(IllegalStateException("Sila log masuk sebagai admin terlebih dahulu."))
+        val cleanCode = sanitizeTranslationCode(item.code)
+        if (!isValidTranslationCode(cleanCode)) {
+            return Result.failure(IllegalArgumentException("Kod terjemahan mesti 2–12 huruf/angka."))
+        }
+        val cleanFormat = item.fileFormat.trim().uppercase(Locale.ROOT)
+        if (cleanFormat !in setOf("USFM", "SFM", "PDB", "EPUB", "PDF", "USFX", "YES")) {
+            return Result.failure(IllegalArgumentException("Format fail tidak disokong: $cleanFormat"))
+        }
+        val cleanDisplayName = item.displayName.trim().take(100).ifBlank { cleanCode }
+        val cleanLanguage = item.languageLabel.trim().take(60).ifBlank { "Custom" }
+        val cleanFileName = item.fileName.trim().take(180).ifBlank { "$cleanCode.${cleanFormat.lowercase(Locale.ROOT)}" }
+        val cleanUploaderName = item.uploaderName.trim().take(100).ifBlank { "Admin" }
+        val docPath = "$COLLECTION_BIBLE_TRANSLATIONS/$cleanCode"
+        return try {
+            val payload = hashMapOf<String, Any>(
+                "code" to cleanCode,
+                "displayName" to cleanDisplayName,
+                "languageLabel" to cleanLanguage,
+                "fileFormat" to cleanFormat,
+                "fileName" to cleanFileName,
+                "fileSizeBytes" to item.fileSizeBytes.coerceAtLeast(1L),
+                "driveFileId" to item.driveFileId.trim().take(128),
+                "downloadUrl" to item.downloadUrl.trim().take(500),
+                "bookCount" to item.bookCount.coerceIn(1, 150),
+                "chapterCount" to item.chapterCount.coerceIn(1, 5000),
+                "uploadedBy" to uid,
+                "uploaderName" to cleanUploaderName,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            db.collection(COLLECTION_BIBLE_TRANSLATIONS).document(cleanCode).set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteCustomBibleTranslation(code: String): Result<Unit> {
+        val cleanCode = sanitizeTranslationCode(code)
+        if (!isValidTranslationCode(cleanCode)) {
+            return Result.failure(IllegalArgumentException("Kod terjemahan tidak sah."))
+        }
+        val docPath = "$COLLECTION_BIBLE_TRANSLATIONS/$cleanCode"
+        return try {
+            db.collection(COLLECTION_BIBLE_TRANSLATIONS).document(cleanCode).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
 
     // --- PERBINCANGAN KOMUNITI ALA REDDIT (DISCUSSIONS & MULTI-LAYER REPLIES) ---
 
@@ -1526,6 +1605,7 @@ class BulletinRepository(
     companion object {
         const val BOOTSTRAPPED_ADMIN_EMAIL = "raxx3004@gmail.com"
         const val COLLECTION_DISCUSSIONS = "discussions"
+        const val COLLECTION_BIBLE_TRANSLATIONS = "bible_translations"
         private const val DISCUSSION_FILE_CHUNK_SIZE = 650_000
         private const val DISCUSSION_INLINE_PAYLOAD_LIMIT = 700_000
         private const val DISCUSSION_MAX_SINGLE_DOC_BYTES = 920_000

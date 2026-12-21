@@ -207,8 +207,8 @@ test("Bible highlights enforce owner isolation, valid colors, and strict field v
   // Unauthenticated denied
   await assertFails(unauthDb.collection("users").doc(USER_ALICE).collection("bible_highlights").doc("TB__PSA__23__1").set(validHighlightPayload()));
 
-  // Owner create/update/get/list for all allowed colors
-  for (const colorCode of ["YELLOW", "GREEN", "BLUE", "PINK", "ORANGE", "PURPLE"]) {
+  // Owner create/update/get/list for all allowed colors and hex codes
+  for (const colorCode of ["YELLOW", "GREEN", "BLUE", "PINK", "ORANGE", "PURPLE", "#FFD54F", "#3B82F6", "#10B981"]) {
     await assertSucceeds(docRef.set(validHighlightPayload({ colorCode })));
   }
   await assertSucceeds(docRef.get());
@@ -224,6 +224,9 @@ test("Bible highlights enforce owner isolation, valid colors, and strict field v
   // Invalid payloads denied
   await assertFails(docRef.set(validHighlightPayload({ colorCode: "RED" })));
   await assertFails(docRef.set(validHighlightPayload({ colorCode: "yellow" })));
+  await assertFails(docRef.set(validHighlightPayload({ colorCode: "#abcdef" })));
+  await assertFails(docRef.set(validHighlightPayload({ colorCode: "#12345" })));
+  await assertFails(docRef.set(validHighlightPayload({ colorCode: "#ZZZZZZ" })));
   await assertFails(docRef.set(validHighlightPayload({ id: "forbidden" })));
   await assertFails(docRef.set(validHighlightPayload({ text: "" })));
   await assertFails(docRef.set(validHighlightPayload({ text: "a".repeat(4001) })));
@@ -444,3 +447,93 @@ test("app_config allows version reads and admin writes while denying pruned conf
     })
   );
 });
+
+// 8. Custom Bible translations catalog (/bible_translations/{translationId})
+test("Custom Bible translations allow public reads, admin writes, and enforce strict schema validation", async () => {
+  const adminDb = adminContext().firestore();
+  const aliceDb = aliceContext().firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const spoofDb = spoofedAdminContext().firestore();
+  const ts = pastDate(3000);
+
+  const validTranslation = (overrides = {}) => ({
+    code: "KJV",
+    displayName: "King James Version",
+    languageLabel: "English",
+    fileFormat: "USFM",
+    fileName: "kjv.usfm",
+    fileSizeBytes: 4200000,
+    driveFileId: "1AbCdEfGhIjKlMnOpQrStUvWxYz",
+    downloadUrl: "https://drive.google.com/uc?export=download&id=1AbCdEfGhIjKlMnOpQrStUvWxYz",
+    bookCount: 66,
+    chapterCount: 1189,
+    uploadedBy: ADMIN_UID,
+    uploaderName: "Admin",
+    updatedAt: ts,
+    ...overrides,
+  });
+
+  // Admin create succeeds for all 7 formats (including .usfm.zip / _usfm.zip / .sfm.zip / .usfx.zip / .xml)
+  const validFormatSamples = [
+    ["USFM", "kjv.usfm.zip", "USFMZ1"],
+    ["USFM", "eng-kjv_usfm.zip", "USFMZ2"],
+    ["USFM", "kjv.usfm", "TUSFM"],
+    ["SFM", "tb.sfm.zip", "SFMZ1"],
+    ["SFM", "tb.sfm", "TSFM"],
+    ["PDB", "alkitab.pdb", "TPDB"],
+    ["EPUB", "bible.epub", "TEPUB"],
+    ["PDF", "bible.pdf", "TPDF"],
+    ["USFX", "web.usfx.zip", "USFXZ1"],
+    ["USFX", "web.usfx", "TUSFX"],
+    ["USFX", "web.xml", "USFXML"],
+    ["YES", "tb_id.yes", "TYES"],
+  ];
+  for (const [fmt, fileName, code] of validFormatSamples) {
+    await assertSucceeds(
+      adminDb.collection("bible_translations").doc(code).set(
+        validTranslation({
+          code,
+          fileFormat: fmt,
+          fileName,
+        })
+      )
+    );
+  }
+
+  // Cross-format filename mismatches denied
+  await assertFails(adminDb.collection("bible_translations").doc("BAD1").set(validTranslation({ code: "BAD1", fileFormat: "USFM", fileName: "bible.pdf" })));
+  await assertFails(adminDb.collection("bible_translations").doc("BAD2").set(validTranslation({ code: "BAD2", fileFormat: "USFM", fileName: "bible.sfm.zip" })));
+  await assertFails(adminDb.collection("bible_translations").doc("BAD3").set(validTranslation({ code: "BAD3", fileFormat: "USFM", fileName: "bible.usfx.zip" })));
+  await assertFails(adminDb.collection("bible_translations").doc("BAD4").set(validTranslation({ code: "BAD4", fileFormat: "SFM", fileName: "bible.usfm.zip" })));
+  await assertFails(adminDb.collection("bible_translations").doc("BAD5").set(validTranslation({ code: "BAD5", fileFormat: "PDF", fileName: "bible.usfm.zip" })));
+  await assertFails(adminDb.collection("bible_translations").doc("BAD6").set(validTranslation({ code: "BAD6", fileFormat: "EPUB", fileName: "bible.zip" })));
+  await assertFails(adminDb.collection("bible_translations").doc("BAD7").set(validTranslation({ code: "BAD7", fileFormat: "YES", fileName: "bible.pdb" })));
+  await assertFails(adminDb.collection("bible_translations").doc("BAD8").set(validTranslation({ code: "BAD8", fileFormat: "PDB", fileName: "bible.epub" })));
+  await assertFails(adminDb.collection("bible_translations").doc("BAD9").set(validTranslation({ code: "BAD9", fileFormat: "USFM", fileName: "bible.docx" })));
+
+  // Public get and list succeed (guests & signed-in users)
+  await assertSucceeds(unauthDb.collection("bible_translations").doc("USFMZ1").get());
+  await assertSucceeds(unauthDb.collection("bible_translations").get());
+  await assertSucceeds(aliceDb.collection("bible_translations").doc("TUSFM").get());
+
+  // Non-admin, spoofed admin, and unauth writes/deletes denied
+  await assertFails(aliceDb.collection("bible_translations").doc("KJV").set(validTranslation({ uploadedBy: USER_ALICE })));
+  await assertFails(aliceDb.collection("bible_translations").doc("TUSFM").delete());
+  await assertFails(unauthDb.collection("bible_translations").doc("KJV").set(validTranslation()));
+  await assertFails(spoofDb.collection("bible_translations").doc("KJV").set(validTranslation({ uploadedBy: "spoof_uid" })));
+
+  // Invalid payloads denied
+  await assertFails(adminDb.collection("bible_translations").doc("KJV").set(validTranslation({ id: "forbidden" })));
+  await assertFails(adminDb.collection("bible_translations").doc("kjv").set(validTranslation({ code: "kjv" })));
+  await assertFails(adminDb.collection("bible_translations").doc("KJV").set(validTranslation({ code: "OTHER" })));
+  await assertFails(adminDb.collection("bible_translations").doc("KJV").set(validTranslation({ fileFormat: "DOCX" })));
+  await assertFails(adminDb.collection("bible_translations").doc("KJV").set(validTranslation({ downloadUrl: "https://evil.example.com/bible.usfm" })));
+  await assertFails(adminDb.collection("bible_translations").doc("KJV").set(validTranslation({ bookCount: 0 })));
+  await assertFails(adminDb.collection("bible_translations").doc("KJV").set(validTranslation({ chapterCount: 5001 })));
+  await assertFails(adminDb.collection("bible_translations").doc("KJV").set(validTranslation({ uploadedBy: USER_ALICE })));
+  await assertFails(adminDb.collection("bible_translations").doc("KJV").set(validTranslation({ updatedAt: futureDate() })));
+
+  // Admin delete succeeds
+  await assertSucceeds(adminDb.collection("bible_translations").doc("TUSFM").delete());
+});
+

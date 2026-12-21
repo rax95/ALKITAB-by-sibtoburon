@@ -82,6 +82,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import com.example.data.APK_BACKUP_ALLOWED_EMAIL
+import com.example.data.AdminBibleUploadState
 import com.example.data.ActiveUsersCheckState
 import com.example.data.ActiveUsersDriveSyncState
 import com.example.data.ActiveUsersSummary
@@ -89,6 +90,7 @@ import com.example.data.ApkDriveBackupState
 import com.example.data.AppVersionConfig
 import com.example.data.BibleDriveBackupState
 import com.example.data.BibleDriveRestoreState
+import com.example.data.CustomBibleTranslation
 import com.example.data.FellowshipGroup
 import com.example.data.ImageUtils
 import com.example.data.isApkBackupAvailableForSession
@@ -98,6 +100,7 @@ import com.example.data.UserProfile
 import com.example.ui.auth.onGoogleSignInClicked
 import com.example.ui.components.ActiveUsersCheckCard
 import com.example.ui.components.AdminApkDriveBackupCard
+import com.example.ui.components.AdminBibleTranslationCard
 import com.example.ui.components.AppVersionFooterCard
 import com.example.ui.components.BibleDriveBackupCard
 import com.example.ui.components.ExpressivePageHeader
@@ -146,6 +149,12 @@ fun ProfileAdminScreen(
     onRestoreBibleFromDrive: () -> Unit = {},
     onOpenDriveBackupLink: (String) -> Unit = {},
     onCopyDriveBackupLink: (String) -> Unit = {},
+    adminBibleUploadState: AdminBibleUploadState = AdminBibleUploadState.Idle,
+    customBibleTranslations: List<CustomBibleTranslation> = emptyList(),
+    onPickBibleTranslationFile: (Uri) -> Unit = {},
+    onConfirmUploadBibleTranslation: (code: String, displayName: String, languageLabel: String) -> Unit = { _, _, _ -> },
+    onCancelBibleUpload: () -> Unit = {},
+    onDeleteCloudBibleTranslation: (CustomBibleTranslation) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     if (isGuest || uid.isNullOrBlank()) {
@@ -476,6 +485,18 @@ fun ProfileAdminScreen(
                         onSaveReportToDrive = onSaveActiveUsersReportToDrive,
                         onOpenDriveLink = onOpenDriveBackupLink,
                         onCopyDriveLink = onCopyDriveBackupLink
+                    )
+                }
+
+                // 1c. Admin Bible Translation File Uploader & Catalog Manager
+                item(key = "admin_bible_translation_upload") {
+                    AdminBibleTranslationCard(
+                        uploadState = adminBibleUploadState,
+                        customTranslations = customBibleTranslations,
+                        onPickFile = onPickBibleTranslationFile,
+                        onConfirmUpload = onConfirmUploadBibleTranslation,
+                        onCancelUpload = onCancelBibleUpload,
+                        onDeleteCloudTranslation = onDeleteCloudBibleTranslation
                     )
                 }
             }

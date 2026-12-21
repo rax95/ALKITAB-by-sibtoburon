@@ -172,8 +172,7 @@
         },
         "colorCode": {
           "type": "string",
-          "enum": ["YELLOW", "GREEN", "BLUE", "PINK", "ORANGE", "PURPLE"],
-          "description": "Highlight color enum code"
+          "description": "Highlight color code (YELLOW, GREEN, BLUE, PINK, ORANGE, PURPLE)"
         },
         "updatedAtMillis": {
           "type": "integer",
@@ -363,6 +362,81 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["index", "data", "authorId", "createdAt"]
+    },
+    "BibleTranslation": {
+      "title": "BibleTranslation",
+      "description": "Admin-uploaded custom Bible translation catalog entry backed by Google Drive.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "description": "Short unique uppercase translation code (2-12 chars, ^[A-Z0-9]+$)"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Human-readable translation title (2-100 chars)"
+        },
+        "languageLabel": {
+          "type": "string",
+          "description": "Language label (2-60 chars)"
+        },
+        "fileFormat": {
+          "type": "string",
+          "description": "Source Bible file format: USFM, SFM, PDB, EPUB, PDF, USFX, or YES"
+        },
+        "fileName": {
+          "type": "string",
+          "description": "Original uploaded filename (1-180 chars)"
+        },
+        "fileSizeBytes": {
+          "type": "integer",
+          "description": "Uploaded file size in bytes (1-200000000)"
+        },
+        "driveFileId": {
+          "type": "string",
+          "description": "Google Drive file ID for user download"
+        },
+        "downloadUrl": {
+          "type": "string",
+          "description": "HTTPS download URL on Google Drive"
+        },
+        "bookCount": {
+          "type": "integer",
+          "description": "Parsed book count (1-150)"
+        },
+        "chapterCount": {
+          "type": "integer",
+          "description": "Parsed chapter count (1-5000)"
+        },
+        "uploadedBy": {
+          "type": "string",
+          "description": "Firebase Auth UID of the uploading admin"
+        },
+        "uploaderName": {
+          "type": "string",
+          "description": "Display name of the uploading admin"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of upload/update"
+        }
+      },
+      "required": [
+        "code",
+        "displayName",
+        "languageLabel",
+        "fileFormat",
+        "fileName",
+        "fileSizeBytes",
+        "driveFileId",
+        "downloadUrl",
+        "bookCount",
+        "chapterCount",
+        "uploadedBy",
+        "uploaderName",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -417,6 +491,10 @@
     "/app_config/{configId}": {
       "schema": { "$ref": "#/entities/AppVersionConfig" },
       "description": "App version configuration (/app_config/version)"
+    },
+    "/bible_translations/{translationId}": {
+      "schema": { "$ref": "#/entities/BibleTranslation" },
+      "description": "Admin-uploaded custom Bible translation catalog entries"
     }
   }
 }

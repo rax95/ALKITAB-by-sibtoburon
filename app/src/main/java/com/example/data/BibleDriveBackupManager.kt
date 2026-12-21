@@ -96,7 +96,7 @@ internal fun mergeBibleHighlights(
 ): List<BibleVerseHighlight> {
     val byId = LinkedHashMap<String, BibleVerseHighlight>()
     (primary + secondary).forEach { candidate ->
-        val color = BibleHighlightColor.fromCode(candidate.colorCode) ?: return@forEach
+        val colorCode = BibleHighlightColor.normalizeColorCode(candidate.colorCode) ?: return@forEach
         val cleanId = BibleVerseRepository.buildVerseId(
             candidate.translationCode,
             candidate.usfmBook,
@@ -111,7 +111,7 @@ internal fun mergeBibleHighlights(
             verseNumber = candidate.verseNumber.coerceIn(1, 200),
             reference = candidate.reference.trim().take(120),
             text = candidate.text.trim().take(4000),
-            colorCode = color.code,
+            colorCode = colorCode,
             updatedAtMillis = candidate.updatedAtMillis.coerceIn(0L, 9_999_999_999_999L)
         )
         if (normalized.usfmBook.length < 2 || normalized.text.isBlank() || normalized.reference.isBlank()) {
@@ -152,7 +152,7 @@ internal fun buildBibleBackupJson(
 
     val highlightsArr = JSONArray()
     highlights.forEach { item ->
-        val validColor = BibleHighlightColor.fromCode(item.colorCode) ?: return@forEach
+        val validColor = BibleHighlightColor.normalizeColorCode(item.colorCode) ?: return@forEach
         highlightsArr.put(
             JSONObject()
                 .put("id", item.id)
@@ -162,7 +162,7 @@ internal fun buildBibleBackupJson(
                 .put("reference", item.reference.trim())
                 .put("text", item.text.trim())
                 .put("translationCode", item.translationCode.trim().uppercase(Locale.ROOT))
-                .put("colorCode", validColor.code)
+                .put("colorCode", validColor)
                 .put("updatedAtMillis", item.updatedAtMillis)
         )
     }
@@ -228,7 +228,7 @@ internal fun parseBibleBackupJson(rawJson: String): Result<BibleDriveBackupPaylo
         val text = obj.optString("text").trim()
         val translationCode = obj.optString("translationCode").trim().uppercase(Locale.ROOT)
             .ifBlank { BibleTranslation.DEFAULT.code }
-        val color = BibleHighlightColor.fromCode(obj.optString("colorCode")) ?: continue
+        val colorCode = BibleHighlightColor.normalizeColorCode(obj.optString("colorCode")) ?: continue
         val updatedAtMillis = obj.optLong("updatedAtMillis", 0L).coerceIn(0L, 9_999_999_999_999L)
         if (usfmBook.length !in 2..10 || chapter !in 1..200 || verseNumber !in 1..200 ||
             reference.isBlank() || text.isBlank()
@@ -245,7 +245,7 @@ internal fun parseBibleBackupJson(rawJson: String): Result<BibleDriveBackupPaylo
                 reference = reference.take(120),
                 text = text.take(4000),
                 translationCode = cleanTranslation,
-                colorCode = color.code,
+                colorCode = colorCode,
                 updatedAtMillis = updatedAtMillis
             )
         )

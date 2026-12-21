@@ -127,12 +127,16 @@ import com.example.data.ActiveUsersCheckState
 import com.example.data.ActiveUsersDriveReporter
 import com.example.data.ActiveUsersDriveSyncState
 import com.example.data.ActiveUsersSummary
+import com.example.data.AdminBibleUploadState
 import com.example.data.ApkDriveBackupManager
 import com.example.data.ApkDriveBackupState
 import com.example.data.BibleDriveBackupManager
 import com.example.data.BibleDriveBackupState
 import com.example.data.BibleDriveRestoreState
+import com.example.data.BibleFileParser
 import com.example.data.BulletinRepository
+import com.example.data.CustomBibleTranslation
+import com.example.data.CustomBibleTranslationManager
 import com.example.data.DriveHttpException
 import com.example.data.UiState
 import com.example.data.formatApkByteSize
@@ -172,7 +176,8 @@ private enum class PendingDriveAction {
     APK_BACKUP,
     ACTIVE_USERS_REPORT,
     BIBLE_BACKUP,
-    BIBLE_RESTORE
+    BIBLE_RESTORE,
+    BIBLE_TRANSLATION_UPLOAD
 }
 
 private enum class BulletinTab(
@@ -498,21 +503,31 @@ private fun BuletinMainShell(
     val bibleBookmarks by viewModel.bibleBookmarks.collectAsStateWithLifecycle()
     val bibleHighlights by viewModel.bibleHighlights.collectAsStateWithLifecycle()
     val isBibleCloudSynced by viewModel.isBibleCloudSynced.collectAsStateWithLifecycle()
+    val customBibleTranslations by viewModel.customBibleTranslations.collectAsStateWithLifecycle()
 
     var currentTab by rememberSaveable { mutableStateOf(initialTab) }
     val isGuest = currentUser == null
     val visibleTabs = remember { BulletinTab.entries }
     var focusedDiscussionId by remember { mutableStateOf<String?>(null) }
 
-    // Drive Backup & Active Users Modal States
+    // Drive Backup, Bible Translation Upload & Active Users Modal States
     var apkBackupState by remember { mutableStateOf<ApkDriveBackupState>(ApkDriveBackupState.Idle) }
     var activeUsersDriveSyncState by remember { mutableStateOf<ActiveUsersDriveSyncState>(ActiveUsersDriveSyncState.Idle) }
     var bibleDriveBackupState by remember { mutableStateOf<BibleDriveBackupState>(BibleDriveBackupState.Idle) }
     var bibleDriveRestoreState by remember { mutableStateOf<BibleDriveRestoreState>(BibleDriveRestoreState.Idle) }
+    var adminBibleUploadState by remember { mutableStateOf<AdminBibleUploadState>(AdminBibleUploadState.Idle) }
+    var pendingBibleUploadMeta by remember { mutableStateOf<Triple<String, String, String>?>(null) }
+    var pendingBibleUploadReady by remember { mutableStateOf<AdminBibleUploadState.Ready?>(null) }
     var pendingDriveAction by remember { mutableStateOf(PendingDriveAction.APK_BACKUP) }
     var pendingDriveReportSummary by remember { mutableStateOf<ActiveUsersSummary?>(null) }
     var dismissedUpdateVersionCode by rememberSaveable { mutableStateOf(0) }
     var forceShowUpdateDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(context) {
+        withContext(Dispatchers.IO) {
+            CustomBibleTranslationManager.ensureLoaded(context.applicationContext ?: context)
+        }
+    }
 
     // Keep returning Google-signed-in users marked as active
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
@@ -689,6 +704,138 @@ private fun BuletinMainShell(
         }
     }
 
+    fun startBibleTranslationUploadWithToken(accessToken: String) {
+        val ready = pendingBibleUploadReady
+        val meta = pendingBibleUploadMeta
+        val signedInUser = currentUser
+        if (ready == null || meta == null || signedInUser == null || !isAdmin) {
+            adminBibleUploadState = AdminBibleUploadState.Idle
+            return
+        }
+        val (code, displayName, languageLabel) = meta
+        val parsed = ready.parsedData
+        scope.launch {
+            adminBibleUploadState = AdminBibleUploadState.Uploading(0L, ready.fileSizeBytes)
+            val uploadRes = CustomBibleTranslationManager.uploadTranslationToDrive(
+                accessToken = accessToken,
+                file = ready.tempFile,
+                code = code,
+                displayName = displayName,
+                format = parsed.format,
+                originalFileName = ready.originalFileName,
+                onProgress = { uploaded, total ->
+                    adminBibleUploadState = AdminBibleUploadState.Uploading(uploaded, total)
+                }
+            )
+            uploadRes.onSuccess { (fileId, downloadUrl) ->
+                adminBibleUploadState = AdminBibleUploadState.SavingCatalog
+                val uploaderName = userProfile?.displayName?.takeIf { it.isNotBlank() }
+                    ?: signedInUser.displayName?.takeIf { it.isNotBlank() }
+                    ?: "Admin"
+                val catalogItem = CustomBibleTranslation(
+                    id = code,
+                    code = code,
+                    displayName = displayName,
+                    languageLabel = languageLabel,
+                    fileFormat = parsed.format.label,
+                    fileName = ready.originalFileName,
+                    fileSizeBytes = ready.fileSizeBytes.coerceAtLeast(1L),
+                    driveFileId = fileId,
+                    downloadUrl = downloadUrl,
+                    bookCount = parsed.bookCount,
+                    chapterCount = parsed.chapterCount,
+                    uploadedBy = signedInUser.uid,
+                    uploaderName = uploaderName
+                )
+                viewModel.saveCustomBibleTranslation(catalogItem) { saveRes ->
+                    saveRes.onSuccess {
+                        scope.launch {
+                            CustomBibleTranslationManager.installParsedBible(
+                                context = context.applicationContext ?: context,
+                                meta = catalogItem,
+                                parsed = parsed
+                            )
+                            runCatching { ready.tempFile.delete() }
+                            pendingBibleUploadReady = null
+                            pendingBibleUploadMeta = null
+                            adminBibleUploadState = AdminBibleUploadState.Success(catalogItem)
+                            viewModel.showSnackbar(
+                                AppLanguageManager.tr(
+                                    "Terjemahan ${catalogItem.displayName} (${catalogItem.cleanCode}) berjaya diterbitkan!",
+                                    "Translation ${catalogItem.displayName} (${catalogItem.cleanCode}) published!"
+                                )
+                            )
+                        }
+                    }.onFailure { err ->
+                        val msg = err.localizedMessage ?: AppLanguageManager.tr(
+                            "Gagal menerbitkan katalog terjemahan.",
+                            "Failed to publish translation catalog entry."
+                        )
+                        adminBibleUploadState = AdminBibleUploadState.Error(msg)
+                        viewModel.showSnackbar(msg)
+                    }
+                }
+            }.onFailure { err ->
+                if (err is DriveHttpException && err.errorInfo.shouldClearToken) {
+                    ApkDriveBackupManager.clearCachedToken(context, accessToken)
+                }
+                val msg = err.localizedMessage ?: AppLanguageManager.tr(
+                    "Gagal memuat naik fail Alkitab ke Google Drive.",
+                    "Failed to upload Bible file to Google Drive."
+                )
+                adminBibleUploadState = AdminBibleUploadState.Error(msg)
+                viewModel.showSnackbar(msg)
+            }
+        }
+    }
+
+    fun handlePickBibleTranslationFile(uri: Uri) {
+        if (!isAdmin || currentUser == null) return
+        scope.launch {
+            adminBibleUploadState = AdminBibleUploadState.Parsing
+            val copyRes = withContext(Dispatchers.IO) {
+                CustomBibleTranslationManager.copyUriToTempFile(context, uri)
+            }
+            copyRes.onSuccess { (tempFile, originalName) ->
+                val parseRes = withContext(Dispatchers.IO) {
+                    BibleFileParser.parseFile(context, tempFile, originalName)
+                }
+                parseRes.onSuccess { parsed ->
+                    val ready = AdminBibleUploadState.Ready(
+                        tempFile = tempFile,
+                        originalFileName = originalName,
+                        fileSizeBytes = tempFile.length(),
+                        parsedData = parsed
+                    )
+                    pendingBibleUploadReady = ready
+                    adminBibleUploadState = ready
+                }.onFailure { err ->
+                    runCatching { tempFile.delete() }
+                    val msg = err.localizedMessage ?: AppLanguageManager.tr(
+                        "Gagal membaca fail Alkitab.",
+                        "Failed to parse Bible file."
+                    )
+                    adminBibleUploadState = AdminBibleUploadState.Error(msg)
+                    viewModel.showSnackbar(msg)
+                }
+            }.onFailure { err ->
+                val msg = err.localizedMessage ?: AppLanguageManager.tr(
+                    "Fail tidak disokong atau gagal dibuka.",
+                    "Unsupported file or unable to open."
+                )
+                adminBibleUploadState = AdminBibleUploadState.Error(msg)
+                viewModel.showSnackbar(msg)
+            }
+        }
+    }
+
+    fun handleCancelBibleUpload() {
+        pendingBibleUploadReady?.tempFile?.let { runCatching { it.delete() } }
+        pendingBibleUploadReady = null
+        pendingBibleUploadMeta = null
+        adminBibleUploadState = AdminBibleUploadState.Idle
+    }
+
     val driveAuthLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult()
     ) { activityResult ->
@@ -700,6 +847,9 @@ private fun BuletinMainShell(
                 PendingDriveAction.BIBLE_BACKUP -> bibleDriveBackupState = BibleDriveBackupState.Idle
                 PendingDriveAction.BIBLE_RESTORE -> bibleDriveRestoreState = BibleDriveRestoreState.Idle
                 PendingDriveAction.APK_BACKUP -> apkBackupState = ApkDriveBackupState.Idle
+                PendingDriveAction.BIBLE_TRANSLATION_UPLOAD -> {
+                    adminBibleUploadState = pendingBibleUploadReady ?: AdminBibleUploadState.Idle
+                }
             }
             viewModel.showSnackbar(
                 AppLanguageManager.tr(
@@ -726,6 +876,7 @@ private fun BuletinMainShell(
                         PendingDriveAction.BIBLE_BACKUP -> startBibleDriveBackupWithToken(token)
                         PendingDriveAction.BIBLE_RESTORE -> startBibleDriveRestoreWithToken(token)
                         PendingDriveAction.APK_BACKUP -> startApkDriveUploadWithToken(token)
+                        PendingDriveAction.BIBLE_TRANSLATION_UPLOAD -> startBibleTranslationUploadWithToken(token)
                     }
                 }
                 .onFailure { err ->
@@ -742,6 +893,7 @@ private fun BuletinMainShell(
                         PendingDriveAction.BIBLE_BACKUP -> bibleDriveBackupState = BibleDriveBackupState.Error(msg)
                         PendingDriveAction.BIBLE_RESTORE -> bibleDriveRestoreState = BibleDriveRestoreState.Error(msg)
                         PendingDriveAction.APK_BACKUP -> apkBackupState = ApkDriveBackupState.Error(msg)
+                        PendingDriveAction.BIBLE_TRANSLATION_UPLOAD -> adminBibleUploadState = AdminBibleUploadState.Error(msg)
                     }
                     viewModel.showSnackbar(msg)
                 }
@@ -755,8 +907,66 @@ private fun BuletinMainShell(
                 PendingDriveAction.BIBLE_BACKUP -> bibleDriveBackupState = BibleDriveBackupState.Error(msg)
                 PendingDriveAction.BIBLE_RESTORE -> bibleDriveRestoreState = BibleDriveRestoreState.Error(msg)
                 PendingDriveAction.APK_BACKUP -> apkBackupState = ApkDriveBackupState.Error(msg)
+                PendingDriveAction.BIBLE_TRANSLATION_UPLOAD -> adminBibleUploadState = AdminBibleUploadState.Error(msg)
             }
             viewModel.showSnackbar(msg)
+        }
+    }
+
+    fun triggerBibleTranslationUpload(code: String, displayName: String, languageLabel: String) {
+        if (!isAdmin || currentUser == null) return
+        if (pendingBibleUploadReady == null) return
+        val activity = ApkDriveBackupManager.findActivity(context)
+        if (activity == null) {
+            val msg = AppLanguageManager.tr(
+                "Tidak dapat memulakan kebenaran Google Drive daripada konteks semasa.",
+                "Unable to start Google Drive authorization from the current context."
+            )
+            adminBibleUploadState = AdminBibleUploadState.Error(msg)
+            viewModel.showSnackbar(msg)
+            return
+        }
+        pendingBibleUploadMeta = Triple(code, displayName, languageLabel)
+        pendingDriveAction = PendingDriveAction.BIBLE_TRANSLATION_UPLOAD
+        adminBibleUploadState = AdminBibleUploadState.Authorizing
+        ApkDriveBackupManager.requestDriveAuthorization(
+            activity = activity,
+            accountEmail = currentUser.email,
+            onAuthorized = { token -> startBibleTranslationUploadWithToken(token) },
+            onResolutionRequired = { pendingIntent ->
+                driveAuthLauncher.launch(
+                    IntentSenderRequest.Builder(pendingIntent.intentSender).build()
+                )
+            },
+            onError = { msg ->
+                adminBibleUploadState = AdminBibleUploadState.Error(msg)
+                viewModel.showSnackbar(msg)
+            }
+        )
+    }
+
+    fun handleDownloadCustomTranslation(item: CustomBibleTranslation) {
+        scope.launch {
+            val res = CustomBibleTranslationManager.downloadAndInstallTranslation(
+                context = context.applicationContext ?: context,
+                translation = item
+            )
+            res.onSuccess { installed ->
+                CustomBibleTranslationManager.setActiveCustomTranslation(context, installed.cleanCode)
+                viewModel.showSnackbar(
+                    AppLanguageManager.tr(
+                        "${installed.displayName} (${installed.cleanCode}) dimuat turun dan sedia dibaca luar talian!",
+                        "${installed.displayName} (${installed.cleanCode}) downloaded and ready offline!"
+                    )
+                )
+            }.onFailure { err ->
+                viewModel.showSnackbar(
+                    err.localizedMessage ?: AppLanguageManager.tr(
+                        "Gagal memuat turun ${item.cleanCode}.",
+                        "Failed to download ${item.cleanCode}."
+                    )
+                )
+            }
         }
     }
 
@@ -1034,7 +1244,13 @@ private fun BuletinMainShell(
                                 onSyncHighlightsChange = viewModel::syncBibleHighlightsChange,
                                 onExplainVerse = geminiViewModel::explainBibleVerse,
                                 onClearVerseAi = geminiViewModel::clearBibleVerseAiState,
-                                onShowMessage = viewModel::showSnackbar
+                                onShowMessage = viewModel::showSnackbar,
+                                customTranslations = customBibleTranslations,
+                                isAdmin = isAdmin,
+                                onDownloadCustomTranslation = ::handleDownloadCustomTranslation,
+                                onAdminUploadBibleTranslationClick = if (isAdmin) {
+                                    { currentTab = BulletinTab.ACCOUNT }
+                                } else null
                             )
                         }
 
@@ -1146,7 +1362,31 @@ private fun BuletinMainShell(
                                 onBackupBibleToDrive = { triggerBibleDriveBackup() },
                                 onRestoreBibleFromDrive = { triggerBibleDriveRestore() },
                                 onOpenDriveBackupLink = ::openDriveBackupLink,
-                                onCopyDriveBackupLink = ::copyDriveBackupLink
+                                onCopyDriveBackupLink = ::copyDriveBackupLink,
+                                adminBibleUploadState = adminBibleUploadState,
+                                customBibleTranslations = customBibleTranslations,
+                                onPickBibleTranslationFile = ::handlePickBibleTranslationFile,
+                                onConfirmUploadBibleTranslation = ::triggerBibleTranslationUpload,
+                                onCancelBibleUpload = ::handleCancelBibleUpload,
+                                onDeleteCloudBibleTranslation = { item ->
+                                    viewModel.deleteCustomBibleTranslation(item.cleanCode) { res ->
+                                        res.onSuccess {
+                                            viewModel.showSnackbar(
+                                                AppLanguageManager.tr(
+                                                    "Terjemahan ${item.cleanCode} dipadam daripada katalog.",
+                                                    "Translation ${item.cleanCode} removed from catalog."
+                                                )
+                                            )
+                                        }.onFailure { err ->
+                                            viewModel.showSnackbar(
+                                                err.localizedMessage ?: AppLanguageManager.tr(
+                                                    "Gagal memadam terjemahan.",
+                                                    "Failed to delete translation."
+                                                )
+                                            )
+                                        }
+                                    }
+                                }
                             )
                         }
                     }
