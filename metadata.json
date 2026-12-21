@@ -1,0 +1,6 @@
+{
+  "name": "ALKITAB by raxx",
+  "description": "Aplikasi Alkitab dengan pelbagai terjemahan, Pedoman Harian, Perbincangan, sorotan ayat berwarna, dan penanda buku.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

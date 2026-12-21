@@ -1,0 +1,422 @@
+{
+  "entities": {
+    "AdminMember": {
+      "title": "AdminMember",
+      "description": "List of admin UIDs permitted to manage app settings and active user checks.",
+      "type": "object",
+      "properties": {
+        "displayName": {
+          "type": "string",
+          "description": "Admin display name (1-80 characters)"
+        },
+        "roleTitle": {
+          "type": "string",
+          "description": "Admin role title (1-60 characters)"
+        },
+        "addedBy": {
+          "type": "string",
+          "description": "UID of admin who added this entry"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp (FieldValue.serverTimestamp())"
+        }
+      },
+      "required": ["displayName", "roleTitle", "addedBy", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Google signed-in user profile (owner read/write; admin read for active users count).",
+      "type": "object",
+      "properties": {
+        "displayName": {
+          "type": "string",
+          "description": "User display name (1-80 characters)"
+        },
+        "email": {
+          "type": "string",
+          "description": "Google account email (optional, max 160 characters)"
+        },
+        "fellowshipGroup": {
+          "type": "string",
+          "enum": ["UMUM", "PEMUDA", "KAUM_IBU", "KAUM_BAPAK", "SEKOLAH_MINGGU", "PELAYAN"],
+          "description": "Fellowship group code"
+        },
+        "photoBase64": {
+          "type": "string",
+          "description": "Optional compressed Base64 profile photo (max 160000 characters)"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Profile creation timestamp (FieldValue.serverTimestamp())"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Profile update timestamp (FieldValue.serverTimestamp())"
+        },
+        "lastLoginAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last Google sign-in / active timestamp (FieldValue.serverTimestamp())"
+        }
+      },
+      "required": ["displayName", "fellowshipGroup", "createdAt", "updatedAt"]
+    },
+    "UserBookmark": {
+      "title": "UserBookmark",
+      "description": "Saved community discussion bookmarks owned by the signed-in user.",
+      "type": "object",
+      "properties": {
+        "itemId": {
+          "type": "string",
+          "description": "Discussion document ID"
+        },
+        "itemType": {
+          "type": "string",
+          "enum": ["DISCUSSION"],
+          "description": "Saved item type"
+        },
+        "title": {
+          "type": "string",
+          "description": "Short saved item title (1-160 characters)"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Save timestamp (FieldValue.serverTimestamp())"
+        }
+      },
+      "required": ["itemId", "itemType", "title", "createdAt"]
+    },
+    "BibleBookmark": {
+      "title": "BibleBookmark",
+      "description": "Synced Bible verse bookmark owned by the signed-in user.",
+      "type": "object",
+      "properties": {
+        "usfmBook": {
+          "type": "string",
+          "description": "USFM book code (e.g. JHN, GEN, 1CO)"
+        },
+        "chapter": {
+          "type": "integer",
+          "description": "Chapter number (1-200)"
+        },
+        "verseNumber": {
+          "type": "integer",
+          "description": "Verse number (1-200)"
+        },
+        "reference": {
+          "type": "string",
+          "description": "Formatted passage reference (1-120 characters)"
+        },
+        "text": {
+          "type": "string",
+          "description": "Verse text snapshot (1-4000 characters)"
+        },
+        "translationCode": {
+          "type": "string",
+          "description": "Bible translation code (e.g. BM, TB, BDK, NIV, NLT, NKJV)"
+        },
+        "savedAtMillis": {
+          "type": "integer",
+          "description": "Client timestamp in epoch millis when saved"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last sync (FieldValue.serverTimestamp())"
+        }
+      },
+      "required": [
+        "usfmBook",
+        "chapter",
+        "verseNumber",
+        "reference",
+        "text",
+        "translationCode",
+        "savedAtMillis",
+        "updatedAt"
+      ]
+    },
+    "BibleHighlight": {
+      "title": "BibleHighlight",
+      "description": "Synced Bible verse color highlight owned by the signed-in user.",
+      "type": "object",
+      "properties": {
+        "usfmBook": {
+          "type": "string",
+          "description": "USFM book code (e.g. JHN, GEN, 1CO)"
+        },
+        "chapter": {
+          "type": "integer",
+          "description": "Chapter number (1-200)"
+        },
+        "verseNumber": {
+          "type": "integer",
+          "description": "Verse number (1-200)"
+        },
+        "reference": {
+          "type": "string",
+          "description": "Formatted passage reference (1-120 characters)"
+        },
+        "text": {
+          "type": "string",
+          "description": "Verse text snapshot (1-4000 characters)"
+        },
+        "translationCode": {
+          "type": "string",
+          "description": "Bible translation code (e.g. BM, TB, BDK, NIV, NLT, NKJV)"
+        },
+        "colorCode": {
+          "type": "string",
+          "enum": ["YELLOW", "GREEN", "BLUE", "PINK", "ORANGE", "PURPLE"],
+          "description": "Highlight color enum code"
+        },
+        "updatedAtMillis": {
+          "type": "integer",
+          "description": "Client timestamp in epoch millis when highlighted"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last sync (FieldValue.serverTimestamp())"
+        }
+      },
+      "required": [
+        "usfmBook",
+        "chapter",
+        "verseNumber",
+        "reference",
+        "text",
+        "translationCode",
+        "colorCode",
+        "updatedAtMillis",
+        "updatedAt"
+      ]
+    },
+    "DiscussionPostLike": {
+      "title": "DiscussionPostLike",
+      "description": "Per-user atomic like marker for a community discussion post.",
+      "type": "object",
+      "properties": {
+        "discussionId": {
+          "type": "string",
+          "description": "Discussion post ID"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Like timestamp (FieldValue.serverTimestamp())"
+        }
+      },
+      "required": ["discussionId", "createdAt"]
+    },
+    "DiscussionReplyLike": {
+      "title": "DiscussionReplyLike",
+      "description": "Per-user atomic like marker for a discussion reply.",
+      "type": "object",
+      "properties": {
+        "discussionId": {
+          "type": "string",
+          "description": "Parent discussion post ID"
+        },
+        "replyId": {
+          "type": "string",
+          "description": "Liked reply ID"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Like timestamp (FieldValue.serverTimestamp())"
+        }
+      },
+      "required": ["discussionId", "replyId", "createdAt"]
+    },
+    "NotificationEvent": {
+      "title": "NotificationEvent",
+      "description": "Real-time notification event for community discussions.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "Notification title (2-160 characters)"
+        },
+        "body": {
+          "type": "string",
+          "description": "Notification body (2-320 characters)"
+        },
+        "eventType": {
+          "type": "string",
+          "enum": ["DISCUSSION"],
+          "description": "Notification event type"
+        },
+        "targetId": {
+          "type": "string",
+          "description": "Target document ID for deep-linking"
+        },
+        "replyId": {
+          "type": "string",
+          "description": "Optional reply ID for discussion reply events"
+        },
+        "topic": {
+          "type": "string",
+          "enum": ["sib_toburon_discussions"],
+          "description": "FCM topic"
+        },
+        "published": {
+          "type": "boolean",
+          "description": "True for public discussion broadcasts"
+        },
+        "authorId": {
+          "type": "string",
+          "description": "Author UID"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp (FieldValue.serverTimestamp())"
+        }
+      },
+      "required": ["title", "body", "eventType", "targetId", "topic", "published", "authorId", "createdAt"]
+    },
+    "AppVersionConfig": {
+      "title": "AppVersionConfig",
+      "description": "Latest app version config for in-app update prompts (/app_config/version).",
+      "type": "object",
+      "properties": {
+        "latestVersionCode": { "type": "integer" },
+        "latestVersionName": { "type": "string" },
+        "releaseNotes": { "type": "string" },
+        "updateUrl": { "type": "string" },
+        "forceUpdate": { "type": "boolean" },
+        "updatedBy": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "latestVersionCode",
+        "latestVersionName",
+        "releaseNotes",
+        "updateUrl",
+        "forceUpdate",
+        "updatedBy",
+        "updatedAt"
+      ]
+    },
+    "DiscussionPost": {
+      "title": "DiscussionPost",
+      "description": "Community discussion post with optional image and document attachments.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "content": { "type": "string" },
+        "authorId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "imageBase64": { "type": "string" },
+        "fileName": { "type": "string" },
+        "fileMimeType": { "type": "string" },
+        "fileSizeBytes": { "type": "integer" },
+        "fileBase64": { "type": "string" },
+        "fileChunkCount": { "type": "integer" },
+        "likesCount": { "type": "integer" },
+        "edited": { "type": "boolean" },
+        "published": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "content", "authorId", "authorName", "edited", "published", "createdAt", "updatedAt"]
+    },
+    "DiscussionReply": {
+      "title": "DiscussionReply",
+      "description": "Multi-layer reply inside a community discussion thread.",
+      "type": "object",
+      "properties": {
+        "discussionId": { "type": "string" },
+        "authorId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "text": { "type": "string" },
+        "imageBase64": { "type": "string" },
+        "fileName": { "type": "string" },
+        "fileMimeType": { "type": "string" },
+        "fileSizeBytes": { "type": "integer" },
+        "fileBase64": { "type": "string" },
+        "fileChunkCount": { "type": "integer" },
+        "parentReplyId": { "type": "string" },
+        "replyToAuthorName": { "type": "string" },
+        "likesCount": { "type": "integer" },
+        "edited": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["discussionId", "authorId", "authorName", "text", "edited", "createdAt", "updatedAt"]
+    },
+    "DiscussionFileChunk": {
+      "title": "DiscussionFileChunk",
+      "description": "Chunked attachment data for large discussion post or reply files.",
+      "type": "object",
+      "properties": {
+        "index": { "type": "integer" },
+        "data": { "type": "string" },
+        "authorId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["index", "data", "authorId", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/discussions/{discussionId}": {
+      "schema": { "$ref": "#/entities/DiscussionPost" },
+      "description": "Community discussion threads"
+    },
+    "/discussions/{discussionId}/file_chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/DiscussionFileChunk" },
+      "description": "Large attachment file chunks for discussions"
+    },
+    "/discussions/{discussionId}/replies/{replyId}": {
+      "schema": { "$ref": "#/entities/DiscussionReply" },
+      "description": "Multi-layer replies on discussions"
+    },
+    "/discussions/{discussionId}/replies/{replyId}/file_chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/DiscussionFileChunk" },
+      "description": "Large attachment file chunks for replies"
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminMember" },
+      "description": "Delegated admin list"
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Signed-in user profile and activity tracking"
+    },
+    "/users/{userId}/bookmarks/{bookmarkId}": {
+      "schema": { "$ref": "#/entities/UserBookmark" },
+      "description": "Saved community discussion bookmarks"
+    },
+    "/users/{userId}/bible_bookmarks/{bookmarkId}": {
+      "schema": { "$ref": "#/entities/BibleBookmark" },
+      "description": "Automatically synced Bible verse bookmarks per user"
+    },
+    "/users/{userId}/bible_highlights/{highlightId}": {
+      "schema": { "$ref": "#/entities/BibleHighlight" },
+      "description": "Automatically synced Bible verse color highlights per user"
+    },
+    "/users/{userId}/liked_discussions/{discussionId}": {
+      "schema": { "$ref": "#/entities/DiscussionPostLike" },
+      "description": "User discussion post like markers"
+    },
+    "/users/{userId}/liked_discussion_replies/{replyLikeId}": {
+      "schema": { "$ref": "#/entities/DiscussionReplyLike" },
+      "description": "User discussion reply like markers"
+    },
+    "/notification_events/{eventId}": {
+      "schema": { "$ref": "#/entities/NotificationEvent" },
+      "description": "Real-time notification events for discussions"
+    },
+    "/app_config/{configId}": {
+      "schema": { "$ref": "#/entities/AppVersionConfig" },
+      "description": "App version configuration (/app_config/version)"
+    }
+  }
+}
