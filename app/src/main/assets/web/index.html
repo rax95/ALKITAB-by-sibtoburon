@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>ALKITAB by raxx</title>
+  <meta name="description" content="Bible reader, Pedoman Harian, community discussions, and saved verses for iOS, Android, and desktop browsers." />
+  <meta name="theme-color" content="#165B50" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Alkitab" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png" />
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="app-header">
+      <div class="header-inner">
+        <div class="brand-row">
+          <div class="brand-badge" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M10.25,2.25 H13.75 V7.25 H18.75 V10.75 H13.75 V21.75 H10.25 V10.75 H5.25 V7.25 H10.25 Z"/></svg>
+          </div>
+          <div>
+            <h1 class="brand-title">ALKITAB by raxx</h1>
+            <p class="brand-sub" id="headerSubtitle">Edisi Web • Boleh Dipasang</p>
+          </div>
+        </div>
+        <div class="header-actions">
+          <button type="button" class="pill-btn hidden" id="headerInstallBtn" aria-label="Install app">
+            <span id="headerInstallLabel">Pasang</span>
+          </button>
+          <button type="button" class="icon-btn" id="themeToggleBtn" aria-label="Toggle theme" title="Theme">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="main-content">
+      <!-- TAB 1: BIBLE -->
+      <section id="tab-bible" class="tab-section">
+        <div class="bible-controls-wrap">
+          <div class="bible-controls-stack">
+            <div class="bible-row">
+              <button type="button" class="book-picker-btn" id="bookPickerBtn">
+                <span id="currentRefLabel">Yohanes 3</span>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="m6 9 6 6 6-6"/></svg>
+              </button>
+              <div class="inline-tools">
+                <button type="button" class="icon-btn" id="searchToggleBtn" aria-label="Search chapter">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                </button>
+                <button type="button" class="size-btn" id="fontSmallerBtn" aria-label="Smaller text" style="font-size:12px;">t</button>
+                <button type="button" class="size-btn" id="fontLargerBtn" aria-label="Larger text" style="font-size:17px;">T</button>
+                <button type="button" class="size-btn" id="fontBoldBtn" aria-label="Bold text">B</button>
+                <select id="translationSelect" class="version-select" aria-label="Bible translation"></select>
+              </div>
+            </div>
+            <div class="bible-row">
+              <div class="sub-tabs" style="margin:0;">
+                <button type="button" class="pill-btn primary" id="bibleReadViewBtn" style="min-height:34px;font-size:12px;">Baca</button>
+                <button type="button" class="pill-btn" id="bibleSavedViewBtn" style="min-height:34px;font-size:12px;">Disimpan (<span id="savedBadgeCount">0</span>)</button>
+              </div>
+              <a id="openBibleComTopLink" class="pill-btn" style="min-height:34px;font-size:12px;text-decoration:none;" target="_blank" rel="noopener">Bible.com ↗</a>
+            </div>
+            <div id="chapterSearchRow" class="search-bar hidden">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+              <input id="chapterSearchInput" type="search" placeholder="Cari dalam bab ini..." />
+              <button type="button" class="icon-btn" id="clearSearchBtn" style="min-width:34px;min-height:34px;" aria-label="Clear search">✕</button>
+            </div>
+
+            <!-- Verse Selection Overlay covering toolbar & chapter picker rows -->
+            <div id="selectionOverlay" class="selection-overlay hidden" role="toolbar" aria-label="Verse actions">
+              <div class="selection-overlay-top">
+                <span class="selection-count" id="selectionCountText">1 ayat dipilih</span>
+                <button type="button" class="sel-btn icon-only" id="deselectAllBtn" aria-label="Deselect all" title="Nyahpilih semua">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M18 6 6 18M6 6l12 12"/></svg>
+                </button>
+              </div>
+              <div class="selection-actions">
+                <button type="button" class="sel-btn" id="selBookmarkBtn">Bookmark</button>
+                <button type="button" class="sel-btn" id="selColorWheelBtn">Warna</button>
+                <button type="button" class="sel-btn" id="selClearColorBtn">Padam Warna</button>
+                <button type="button" class="sel-btn" id="selCopyBtn">Salin</button>
+                <button type="button" class="sel-btn" id="selShareBtn">Kongsi</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="bibleReadContainer">
+          <div class="chapter-heading">
+            <h2 id="chapterHeadingTitle">Yohanes 3</h2>
+            <span class="badge" id="chapterVersionBadge">BM</span>
+          </div>
+          <div id="bibleContentArea" class="verse-list"></div>
+          <div class="chapter-nav-footer">
+            <button type="button" class="pill-btn" id="prevChapterBtn">← Sebelumnya</button>
+            <button type="button" class="pill-btn" id="nextChapterBtn">Seterusnya →</button>
+          </div>
+        </div>
+
+        <div id="bibleSavedContainer" class="hidden">
+          <div class="card">
+            <h3 class="card-title" id="savedBookmarksTitle">Bookmark &amp; Sorotan</h3>
+            <p class="card-sub" id="savedBookmarksSub">Disimpan secara setempat pada pelayar ini. Anda boleh eksport atau import fail sandaran JSON di tab Akaun.</p>
+            <div id="savedVersesList" class="saved-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: PEDOMAN HARIAN -->
+      <section id="tab-pedoman" class="tab-section hidden">
+        <div class="date-nav">
+          <button type="button" class="icon-btn" id="pedomanPrevBtn" aria-label="Previous day">‹</button>
+          <div class="date-label" id="pedomanDateLabel">Hari Ini</div>
+          <button type="button" class="icon-btn" id="pedomanNextBtn" aria-label="Next day">›</button>
+        </div>
+        <div class="card">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+            <div>
+              <span class="badge gold" id="pedomanTzBadge">Asia/Kuching (UTC+8)</span>
+              <h2 class="card-title" style="margin-top:8px;" id="pedomanCardTitle">Pedoman Harian</h2>
+            </div>
+            <div class="inline-tools">
+              <button type="button" class="pill-btn" id="pedomanTodayBtn" style="min-height:36px;font-size:12px;">Hari Ini</button>
+              <button type="button" class="size-btn" id="pedomanSmallerBtn" aria-label="Smaller text" style="font-size:12px;">t</button>
+              <button type="button" class="size-btn" id="pedomanLargerBtn" aria-label="Larger text" style="font-size:17px;">T</button>
+            </div>
+          </div>
+          <p id="pedomanBodyText" style="margin-top:14px;font-family:var(--font-serif);line-height:1.75;"></p>
+          <div class="row-actions" style="margin-top:16px;">
+            <a id="pedomanSourceLink" class="pill-btn primary" style="text-decoration:none;" target="_blank" rel="noopener">Buka pedomanharian.org ↗</a>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: DISCUSSIONS -->
+      <section id="tab-discussions" class="tab-section hidden">
+        <div class="search-bar" style="margin-top:0;margin-bottom:14px;">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="discussionSearchInput" type="search" placeholder="Cari perbincangan komuniti..." />
+        </div>
+        <div id="discussionsList"></div>
+      </section>
+
+      <!-- TAB 4: ACCOUNT -->
+      <section id="tab-account" class="tab-section hidden">
+        <div class="card hero-account">
+          <span class="badge" id="pwaBadge">PWA • iOS, Android &amp; Desktop</span>
+          <h2 class="card-title" style="margin-top:10px;font-size:20px;" id="installCardTitle">Pasang ALKITAB by raxx</h2>
+          <p class="card-sub" id="installCardSub">Gunakan seperti aplikasi sebenar di skrin utama iPhone, iPad, Android, atau komputer anda.</p>
+          <div class="row-actions" style="margin-top:14px;">
+            <button type="button" class="pill-btn" id="installAppBtn" style="background:#FFFFFF;color:#165B50;border:none;">Pasang Aplikasi</button>
+            <button type="button" class="pill-btn" id="iosGuideBtn" style="background:rgba(255,255,255,0.16);color:#FFFFFF;border:1px solid rgba(255,255,255,0.3);">Panduan iOS Safari</button>
+          </div>
+          <p id="installStatusNote" style="margin:10px 0 0;font-size:12px;color:rgba(255,255,255,0.85);"></p>
+        </div>
+
+        <div class="card">
+          <h3 class="card-title" id="shareLinkTitle">Pautan Versi Web</h3>
+          <p class="card-sub" id="shareLinkSub">Salin atau kongsi pautan ini untuk dibuka di mana-mana pelayar.</p>
+          <div class="url-box">
+            <span id="currentWebUrlText"></span>
+          </div>
+          <div class="row-actions">
+            <button type="button" class="pill-btn primary" id="copyWebUrlBtn">Salin Pautan</button>
+            <button type="button" class="pill-btn" id="shareWebUrlBtn">Kongsi</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 class="card-title" id="settingsTitle">Tetapan</h3>
+          <div class="setting-row">
+            <div>
+              <strong id="langSettingLabel">Bahasa</strong>
+              <div class="card-sub" id="langSettingSub">Bahasa Melayu atau English</div>
+            </div>
+            <div class="seg-group" role="group" aria-label="Language">
+              <button type="button" class="seg-btn" data-lang="ms" id="langMsBtn">BM</button>
+              <button type="button" class="seg-btn" data-lang="en" id="langEnBtn">EN</button>
+            </div>
+          </div>
+          <div class="setting-row">
+            <div>
+              <strong id="themeSettingLabel">Tema</strong>
+              <div class="card-sub" id="themeSettingSub">Auto, Terang, atau Gelap</div>
+            </div>
+            <div class="seg-group" role="group" aria-label="Theme">
+              <button type="button" class="seg-btn" data-theme-opt="auto" id="themeAutoBtn">Auto</button>
+              <button type="button" class="seg-btn" data-theme-opt="light" id="themeLightBtn">Terang</button>
+              <button type="button" class="seg-btn" data-theme-opt="dark" id="themeDarkBtn">Gelap</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 class="card-title" id="backupTitle">Data Ayat Tersimpan</h3>
+          <p class="card-sub" id="backupSub">Bookmark dan sorotan anda disimpan secara setempat dalam pelayar ini.</p>
+          <div class="stat-grid">
+            <div class="stat-box">
+              <div class="stat-num" id="statBookmarksCount">0</div>
+              <div class="stat-lbl" id="statBookmarksLabel">Bookmark</div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-num" id="statHighlightsCount">0</div>
+              <div class="stat-lbl" id="statHighlightsLabel">Sorotan</div>
+            </div>
+          </div>
+          <div class="row-actions" style="margin-top:14px;">
+            <button type="button" class="pill-btn primary" id="exportBackupBtn">Eksport JSON</button>
+            <button type="button" class="pill-btn" id="importBackupBtn">Import JSON</button>
+            <input type="file" id="importBackupInput" accept="application/json,.json" class="hidden" />
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 class="card-title" id="cloudCatalogTitle">Terjemahan Tersuai (Awan)</h3>
+          <p class="card-sub" id="cloudCatalogSub">Senarai terjemahan Alkitab yang dimuat naik melalui aplikasi Android.</p>
+          <div id="customTranslationsList" class="saved-list"></div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Bottom Bar (mobile) / Left Navigation Rail (tablet & desktop) -->
+    <nav class="nav-bar" aria-label="Main navigation">
+      <button type="button" class="nav-item active" data-tab="bible" id="navBible">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M10.25,2.25 H13.75 V7.25 H18.75 V10.75 H13.75 V21.75 H10.25 V10.75 H5.25 V7.25 H10.25 Z"/></svg>
+        <span id="navBibleLabel">Alkitab</span>
+      </button>
+      <button type="button" class="nav-item" data-tab="pedoman" id="navPedoman">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+        <span id="navPedomanLabel">Pedoman</span>
+      </button>
+      <button type="button" class="nav-item" data-tab="discussions" id="navDiscussions">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+        <span id="navDiscussionsLabel">Perbincangan</span>
+      </button>
+      <button type="button" class="nav-item" data-tab="account" id="navAccount">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/></svg>
+        <span id="navAccountLabel">Akaun</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- MODAL: BOOK & CHAPTER PICKER -->
+  <div id="bookPickerModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="bookPickerTitle">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3 id="bookPickerTitle">Pilih Kitab &amp; Bab</h3>
+        <button type="button" class="icon-btn" id="closeBookPickerBtn" aria-label="Close">✕</button>
+      </div>
+      <div class="sub-tabs" style="margin:0;">
+        <button type="button" class="pill-btn primary" id="pickerOtBtn">Perjanjian Lama</button>
+        <button type="button" class="pill-btn" id="pickerNtBtn">Perjanjian Baru</button>
+        <button type="button" class="pill-btn hidden" id="pickerBackToBooksBtn">← Kitab</button>
+      </div>
+      <div class="modal-scroll" id="bookPickerBody"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: CANVAS HSV COLOR WHEEL -->
+  <div id="colorWheelModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="colorWheelTitle">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3 id="colorWheelTitle">Roda Warna Sorotan</h3>
+        <button type="button" class="icon-btn" id="closeColorWheelBtn" aria-label="Close">✕</button>
+      </div>
+      <div class="wheel-wrap">
+        <canvas id="colorWheelCanvas" class="color-wheel-canvas" width="240" height="240"></canvas>
+        <div style="width:100%;">
+          <label for="wheelBrightness" style="font-size:12px;font-weight:700;color:var(--text-muted);" id="wheelBrightnessLabel">Kecerahan</label>
+          <input type="range" id="wheelBrightness" class="brightness-slider" min="45" max="100" value="95" />
+        </div>
+        <div class="color-preview-row">
+          <div id="wheelPreviewSwatch" class="swatch-dot" style="background:#FFD54F;"></div>
+          <div style="flex:1;">
+            <div style="font-weight:800;font-size:14px;" id="wheelHexLabel">#FFD54F</div>
+            <div style="font-size:12px;color:var(--text-muted);" id="wheelPreviewText">Pratonton sorotan ayat</div>
+          </div>
+        </div>
+      </div>
+      <div class="row-actions" style="justify-content:flex-end;">
+        <button type="button" class="pill-btn" id="cancelColorWheelBtn">Batal</button>
+        <button type="button" class="pill-btn primary" id="applyColorWheelBtn">Guna Warna</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: DISCUSSION DETAIL -->
+  <div id="discussionModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3 id="discussionModalTitle" style="font-size:16px;">Perbincangan</h3>
+        <button type="button" class="icon-btn" id="closeDiscussionModalBtn" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-scroll" id="discussionModalBody"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: iOS INSTALL GUIDE -->
+  <div id="iosGuideModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="iosGuideTitle">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3 id="iosGuideTitle">Pasang di iPhone / iPad (Safari)</h3>
+        <button type="button" class="icon-btn" id="closeIosGuideBtn" aria-label="Close">✕</button>
+      </div>
+      <ol class="step-list" id="iosGuideSteps">
+        <li>Buka pautan ini menggunakan pelayar <strong>Safari</strong> pada iPhone atau iPad.</li>
+        <li>Tekan ikon <strong>Kongsi (Share)</strong> di bahagian bawah skrin.</li>
+        <li>Tatal ke bawah dan pilih <strong>Tambah ke Skrin Utama (Add to Home Screen)</strong>.</li>
+        <li>Tekan <strong>Tambah (Add)</strong>. Ikon salib ALKITAB akan muncul seperti aplikasi biasa.</li>
+      </ol>
+      <div class="row-actions" style="justify-content:flex-end;margin-top:8px;">
+        <button type="button" class="pill-btn primary" id="doneIosGuideBtn">Faham</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="./books.js"></script>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

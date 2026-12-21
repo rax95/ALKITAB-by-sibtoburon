@@ -8,6 +8,7 @@ import com.example.data.ActiveUsersCheckState
 import com.example.data.ActiveUsersSummary
 import com.example.data.AdminMember
 import com.example.data.AppVersionConfig
+import com.example.data.WebAppConfig
 import com.example.data.BibleVerseHighlight
 import com.example.data.BibleVerseRepository
 import com.example.data.BulletinRepository
@@ -309,6 +310,25 @@ class BulletinViewModel(
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
             initialValue = null
         )
+
+    // Real-time Web App Config (/app_config/web) for installable PWA share link
+    val webAppConfig: StateFlow<WebAppConfig?> = repository.observeWebAppConfig(currentUserId)
+        .catch { error ->
+            unwrapOrRethrow("webAppConfig", error)
+            emit(null)
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = null
+        )
+
+    fun saveWebAppConfig(url: String, onResult: (Result<Unit>) -> Unit) {
+        viewModelScope.launch {
+            val result = repository.saveWebAppConfig(url)
+            onResult(result)
+        }
+    }
 
     // Real-time Custom Uploaded Bible Translations (/bible_translations)
     val customBibleTranslations: StateFlow<List<CustomBibleTranslation>> =

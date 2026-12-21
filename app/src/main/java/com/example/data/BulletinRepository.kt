@@ -672,6 +672,47 @@ class BulletinRepository(
                 emit(null)
             }
 
+    // --- WEB APP CONFIG (/app_config/web) ---
+
+    fun observeWebAppConfig(uid: String?): Flow<WebAppConfig?> =
+        db.collection("app_config").document("web")
+            .snapshots()
+            .map { snapshot ->
+                if (!snapshot.exists()) null
+                else snapshot.toObject(WebAppConfig::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            }
+            .catch { error ->
+                logStreamErrorIfActive(uid, error, OperationType.GET, "app_config/web")
+                emit(null)
+            }
+
+    suspend fun saveWebAppConfig(rawUrl: String): Result<Unit> {
+        val uid = auth.currentUser?.uid
+            ?: return Result.failure(IllegalStateException("Sila log masuk sebagai admin terlebih dahulu."))
+        val trimmed = rawUrl.trim()
+        if (trimmed.isNotEmpty() && !trimmed.startsWith("https://", ignoreCase = true)) {
+            return Result.failure(IllegalArgumentException("URL mesti bermula dengan https://"))
+        }
+        if (trimmed.length > 500) {
+            return Result.failure(IllegalArgumentException("URL terlalu panjang (maksimum 500 aksara)."))
+        }
+        val docPath = "app_config/web"
+        return try {
+            val payload = hashMapOf<String, Any>(
+                "webAppUrl" to trimmed,
+                "updatedBy" to uid,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            db.collection("app_config").document("web").set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
     // --- CUSTOM BIBLE TRANSLATIONS (/bible_translations/{translationId}) ---
 
     fun observeCustomBibleTranslations(uid: String?): Flow<List<CustomBibleTranslation>> =

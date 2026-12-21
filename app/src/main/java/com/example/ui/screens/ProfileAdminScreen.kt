@@ -97,6 +97,7 @@ import com.example.data.isApkBackupAvailableForSession
 import com.example.data.rememberBase64ImageBitmap
 import com.example.data.UserBookmark
 import com.example.data.UserProfile
+import com.example.data.WebAppConfig
 import com.example.ui.auth.onGoogleSignInClicked
 import com.example.ui.components.ActiveUsersCheckCard
 import com.example.ui.components.AdminApkDriveBackupCard
@@ -105,6 +106,7 @@ import com.example.ui.components.AppVersionFooterCard
 import com.example.ui.components.BibleDriveBackupCard
 import com.example.ui.components.ExpressivePageHeader
 import com.example.ui.components.PhotoSourceChooserDialog
+import com.example.ui.components.WebAppShareCard
 import com.example.ui.components.rememberCameraCaptureLauncher
 import com.example.ui.i18n.AppLanguageManager
 import com.example.ui.i18n.CompactLanguageTogglePill
@@ -155,11 +157,18 @@ fun ProfileAdminScreen(
     onConfirmUploadBibleTranslation: (code: String, displayName: String, languageLabel: String) -> Unit = { _, _, _ -> },
     onCancelBibleUpload: () -> Unit = {},
     onDeleteCloudBibleTranslation: (CustomBibleTranslation) -> Unit = {},
+    webAppConfig: WebAppConfig? = null,
+    onSaveWebAppUrl: (String, (Result<Unit>) -> Unit) -> Unit = { _, cb ->
+        cb(Result.failure(IllegalStateException("Unavailable")))
+    },
+    onWebAppFeedback: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     if (isGuest || uid.isNullOrBlank()) {
         GuestAccountView(
             appVersionConfig = appVersionConfig,
+            webAppConfig = webAppConfig,
+            onWebAppFeedback = onWebAppFeedback,
             onOpenUpdateNotice = onOpenUpdateNotice,
             onGoogleSignInSuccess = onGoogleSignInSuccess,
             apkBackupState = apkBackupState,
@@ -606,6 +615,15 @@ fun ProfileAdminScreen(
                 }
             }
 
+            item(key = "web_app_share_section") {
+                WebAppShareCard(
+                    webAppConfig = webAppConfig,
+                    isAdmin = isAdmin,
+                    onCopySuccess = onWebAppFeedback,
+                    onSaveWebAppUrl = onSaveWebAppUrl
+                )
+            }
+
             // 4. Compact Footer Row: App Version + Sign Out side-by-side with equal height
             item(key = "app_version_and_sign_out_section") {
                 Row(
@@ -971,6 +989,8 @@ private fun AccountProfileDialog(
 @Composable
 private fun GuestAccountView(
     appVersionConfig: AppVersionConfig?,
+    webAppConfig: WebAppConfig? = null,
+    onWebAppFeedback: (String) -> Unit = {},
     onOpenUpdateNotice: () -> Unit,
     onGoogleSignInSuccess: () -> Unit,
     apkBackupState: ApkDriveBackupState = ApkDriveBackupState.Idle,
@@ -1147,6 +1167,14 @@ private fun GuestAccountView(
                     ),
                     cardTestTag = "guest_apk_drive_backup_card",
                     buttonTestTag = "guest_backup_apk_drive_button"
+                )
+            }
+
+            item(key = "guest_web_app_share_section") {
+                WebAppShareCard(
+                    webAppConfig = webAppConfig,
+                    isAdmin = false,
+                    onCopySuccess = onWebAppFeedback
                 )
             }
 

@@ -436,6 +436,39 @@ test("app_config allows version reads and admin writes while denying pruned conf
   await assertSucceeds(unauthDb.collection("app_config").doc("version").get());
   await assertFails(aliceDb.collection("app_config").doc("version").update({ latestVersionCode: 99 }));
 
+  // /app_config/web public get, admin valid HTTPS write, non-admin & HTTP denied
+  await assertSucceeds(
+    adminDb.collection("app_config").doc("web").set({
+      webAppUrl: "https://alkitab-raxx.web.app",
+      updatedBy: ADMIN_UID,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(unauthDb.collection("app_config").doc("web").get());
+  await assertSucceeds(aliceDb.collection("app_config").doc("web").get());
+  await assertFails(
+    aliceDb.collection("app_config").doc("web").set({
+      webAppUrl: "https://evil.example.com",
+      updatedBy: USER_ALICE,
+      updatedAt: ts,
+    })
+  );
+  await assertFails(
+    adminDb.collection("app_config").doc("web").set({
+      webAppUrl: "http://insecure.example.com",
+      updatedBy: ADMIN_UID,
+      updatedAt: ts,
+    })
+  );
+  await assertFails(
+    adminDb.collection("app_config").doc("web").set({
+      webAppUrl: "https://alkitab-raxx.web.app",
+      updatedBy: ADMIN_UID,
+      extraField: true,
+      updatedAt: ts,
+    })
+  );
+
   await assertFails(adminDb.collection("app_config").doc("member_registration").get());
   await assertFails(adminDb.collection("app_config").doc("main_theme").get());
   await assertFails(unauthDb.collection("app_config").doc("main_theme").get());

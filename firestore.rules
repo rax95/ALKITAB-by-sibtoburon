@@ -308,6 +308,14 @@ service cloud.firestore {
         isValidTimestamp(data.updatedAt);
     }
 
+    function isValidWebAppConfig(data) {
+      return data.webAppUrl is string &&
+        data.webAppUrl.size() <= 500 &&
+        (data.webAppUrl == '' || data.webAppUrl.matches('^https://.*')) &&
+        isValidId(data.updatedBy) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
     // --- COLLECTION RULES ---
 
     // 1. Daftar Admin (/admins/{adminUid})
@@ -469,24 +477,30 @@ service cloud.firestore {
       allow delete: if isSignedIn() && isValidId(eventId) && isAdmin();
     }
 
-    // 4. Konfigurasi Versi Aplikasi (/app_config/version)
+    // 4. Konfigurasi Versi Aplikasi (/app_config/version) & Versi Web (/app_config/web)
     match /app_config/{configId} {
-      allow get: if configId == 'version';
+      allow get: if configId == 'version' || configId == 'web';
       allow list: if false;
 
       allow create, update: if isSignedIn() &&
-        isAdmin() &&
-        configId == 'version' &&
-        isValidAppVersionConfig(incoming()) &&
-        incoming().updatedBy == request.auth.uid &&
-        incoming().keys().hasAll([
-          'latestVersionCode', 'latestVersionName', 'releaseNotes',
-          'updateUrl', 'forceUpdate', 'updatedBy', 'updatedAt'
-        ]) &&
-        incoming().keys().hasOnly([
-          'latestVersionCode', 'latestVersionName', 'releaseNotes',
-          'updateUrl', 'forceUpdate', 'updatedBy', 'updatedAt'
-        ]);
+        isAdmin() && (
+          (configId == 'version' &&
+            isValidAppVersionConfig(incoming()) &&
+            incoming().updatedBy == request.auth.uid &&
+            incoming().keys().hasAll([
+              'latestVersionCode', 'latestVersionName', 'releaseNotes',
+              'updateUrl', 'forceUpdate', 'updatedBy', 'updatedAt'
+            ]) &&
+            incoming().keys().hasOnly([
+              'latestVersionCode', 'latestVersionName', 'releaseNotes',
+              'updateUrl', 'forceUpdate', 'updatedBy', 'updatedAt'
+            ])) ||
+          (configId == 'web' &&
+            isValidWebAppConfig(incoming()) &&
+            incoming().updatedBy == request.auth.uid &&
+            incoming().keys().hasAll(['webAppUrl', 'updatedBy', 'updatedAt']) &&
+            incoming().keys().hasOnly(['webAppUrl', 'updatedBy', 'updatedAt']))
+        );
 
       allow delete: if false;
     }

@@ -84,6 +84,25 @@ data class AppVersionConfig(
 
 @Keep
 @IgnoreExtraProperties
+data class WebAppConfig(
+    @DocumentId val id: String = "",
+    val webAppUrl: String = "",
+    val updatedBy: String = "",
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    val isConfiguredLive: Boolean
+        get() = webAppUrl.trim().startsWith("https://", ignoreCase = true)
+
+    fun effectiveUrl(): String =
+        webAppUrl.trim().takeIf { isConfiguredLive } ?: DEFAULT_WEB_APP_URL
+
+    companion object {
+        const val DEFAULT_WEB_APP_URL = "https://gen-lang-client-0590271092.web.app"
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
 data class DiscussionPost(
     @DocumentId val id: String = "",
     val title: String = "",

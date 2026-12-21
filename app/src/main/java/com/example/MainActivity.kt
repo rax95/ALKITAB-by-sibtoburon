@@ -492,6 +492,7 @@ private fun BuletinMainShell(
     val userProfile by viewModel.userProfile.collectAsStateWithLifecycle()
     val adminMembers by viewModel.adminMembers.collectAsStateWithLifecycle()
     val appVersionConfig by viewModel.appVersionConfig.collectAsStateWithLifecycle()
+    val webAppConfig by viewModel.webAppConfig.collectAsStateWithLifecycle()
     val activeUsersCheckState by viewModel.activeUsersCheckState.collectAsStateWithLifecycle()
     val discussionsState by viewModel.discussionsState.collectAsStateWithLifecycle()
     val discussionSearchQuery by viewModel.discussionSearchQuery.collectAsStateWithLifecycle()
@@ -1386,7 +1387,10 @@ private fun BuletinMainShell(
                                             )
                                         }
                                     }
-                                }
+                                },
+                                webAppConfig = webAppConfig,
+                                onSaveWebAppUrl = viewModel::saveWebAppConfig,
+                                onWebAppFeedback = viewModel::showSnackbar
                             )
                         }
                     }
