@@ -83,6 +83,21 @@ function validHighlightPayload(overrides = {}) {
   };
 }
 
+function validNotePayload(overrides = {}) {
+  return {
+    usfmBook: "JHN",
+    chapter: 3,
+    verseNumber: 16,
+    reference: "Yohanes 3:16",
+    text: "Karena begitu besar kasih Allah akan dunia ini...",
+    translationCode: "BM",
+    noteText: "Ayat kunci tentang kasih karunia Allah.",
+    updatedAtMillis: Date.now() - 1000,
+    updatedAt: pastDate(1000),
+    ...overrides,
+  };
+}
+
 before(async () => {
   const rules = fs.readFileSync("./firestore.rules", "utf8");
   testEnv = await initializeTestEnvironment({
@@ -231,6 +246,48 @@ test("Bible highlights enforce owner isolation, valid colors, and strict field v
   await assertFails(docRef.set(validHighlightPayload({ text: "" })));
   await assertFails(docRef.set(validHighlightPayload({ text: "a".repeat(4001) })));
   await assertFails(docRef.set(validHighlightPayload({ updatedAt: futureDate() })));
+
+  // Owner delete allowed
+  await assertSucceeds(docRef.delete());
+});
+
+// 3b. Bible notes: owner CRUD, list, cross-user & unauth denial, field validation
+test("Bible notes enforce owner isolation and strict field validation", async () => {
+  const aliceDb = aliceContext().firestore();
+  const bobDb = bobContext().firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const col = aliceDb.collection("users").doc(USER_ALICE).collection("bible_notes");
+  const docRef = col.doc("BM__JHN__3__16");
+
+  // Unauthenticated denied
+  await assertFails(unauthDb.collection("users").doc(USER_ALICE).collection("bible_notes").doc("BM__JHN__3__16").set(validNotePayload()));
+  await assertFails(unauthDb.collection("users").doc(USER_ALICE).collection("bible_notes").get());
+
+  // Owner create, read, update, list
+  await assertSucceeds(docRef.set(validNotePayload()));
+  await assertSucceeds(docRef.get());
+  await assertSucceeds(col.get());
+  await assertSucceeds(docRef.set(validNotePayload({ noteText: "Catatan dikemas kini.", updatedAtMillis: Date.now() - 500 })));
+
+  // Cross-user read/list/write/delete denied
+  const bobRef = bobDb.collection("users").doc(USER_ALICE).collection("bible_notes").doc("BM__JHN__3__16");
+  await assertFails(bobRef.get());
+  await assertFails(bobDb.collection("users").doc(USER_ALICE).collection("bible_notes").get());
+  await assertFails(bobRef.set(validNotePayload()));
+  await assertFails(bobRef.delete());
+
+  // Invalid payloads denied
+  await assertFails(docRef.set(validNotePayload({ id: "forbidden" })));
+  await assertFails(docRef.set(validNotePayload({ noteText: "" })));
+  await assertFails(docRef.set(validNotePayload({ noteText: "n".repeat(4001) })));
+  await assertFails(docRef.set(validNotePayload({ text: "" })));
+  await assertFails(docRef.set(validNotePayload({ text: "t".repeat(4001) })));
+  await assertFails(docRef.set(validNotePayload({ usfmBook: "jhn" })));
+  await assertFails(docRef.set(validNotePayload({ updatedAtMillis: -1 })));
+  await assertFails(docRef.set(validNotePayload({ updatedAt: futureDate() })));
+
+  // Invalid doc id containing pipe denied
+  await assertFails(col.doc("BM|JHN|3|16").set(validNotePayload()));
 
   // Owner delete allowed
   await assertSucceeds(docRef.delete());

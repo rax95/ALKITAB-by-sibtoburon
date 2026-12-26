@@ -111,6 +111,18 @@ data class BibleVerseHighlight(
         get() = BibleHighlightColor.fromCode(colorCode) ?: BibleHighlightColor.YELLOW
 }
 
+data class BibleVerseNote(
+    val id: String,
+    val usfmBook: String,
+    val chapter: Int,
+    val verseNumber: Int,
+    val reference: String,
+    val text: String,
+    val translationCode: String,
+    val noteText: String,
+    val updatedAtMillis: Long
+)
+
 enum class BibleTranslation(
     val versionId: Int,
     val code: String,
@@ -197,18 +209,25 @@ object BibleVerseRepository {
     private const val PREFS_CHAPTER_CACHE_NAME = "bible_chapter_cache_v1"
     private const val PREFS_BOOKMARKS_NAME = "bible_bookmarks_v1"
     private const val PREFS_HIGHLIGHTS_NAME = "bible_highlights_v1"
+    private const val PREFS_NOTES_NAME = "bible_notes_v1"
     private const val KEY_SELECTED_TRANSLATION = "selected_translation_code"
     private const val KEY_LAST_BOOK_USFM = "last_read_book_usfm"
     private const val KEY_LAST_CHAPTER = "last_read_chapter"
+    private const val KEY_LEGACY_OWNER_UID = "legacy_bible_data_owner_uid"
     private const val KEY_CHAPTERS_MAP = "chapters_by_key_json"
     private const val KEY_SAVED_VERSES = "saved_verses_json"
     private const val KEY_HIGHLIGHTED_VERSES = "highlighted_verses_json"
+    private const val KEY_RECENT_HIGHLIGHT_COLORS = "recent_highlight_colors_json"
+    private const val KEY_VERSE_NOTES = "verse_notes_json"
     private const val KEY_VERSES_MAP = "verses_by_key_json"
     private const val MAX_CACHED_VERSES = 160
     private const val MAX_CACHED_CHAPTERS = 32
     private const val MAX_PERSISTED_CHAPTERS = 20
     internal const val MAX_SAVED_VERSES = 120
     internal const val MAX_HIGHLIGHTED_VERSES = 300
+    internal const val MAX_RECENT_HIGHLIGHT_COLORS = 7
+    internal const val MAX_VERSE_NOTES = 300
+    internal const val MAX_NOTE_TEXT_CHARS = 4000
     private const val MAX_VERSES_PER_LOOKUP = 40
     private const val CONNECT_TIMEOUT_MS = 10_000
     private const val READ_TIMEOUT_MS = 12_000
@@ -218,6 +237,61 @@ object BibleVerseRepository {
     private val lock = Any()
     private val memoryCache = LinkedHashMap<String, BibleVerseFetchResult.Success>(64, 0.75f, true)
     private val chapterMemoryCache = LinkedHashMap<String, Map<Int, String>>(24, 0.75f, true)
+
+    @Volatile
+    private var activeUserScope: String? = null
+
+    private fun sanitizeScopeUid(uid: String?): String? {
+        val clean = uid?.trim()?.replace(Regex("[^a-zA-Z0-9_\\-]"), "_")?.take(80)
+        return clean?.takeIf { it.isNotBlank() }
+    }
+
+    /**
+     * Scopes local bookmarks, highlights, and notes per signed-in Google account so switching
+     * accounts on the same device never leaks one user's data into another user's cloud sync.
+     * The first signed-in user on an upgraded device inherits legacy unscoped local data once.
+     */
+    fun setActiveUserScope(context: Context?, uid: String?) {
+        val cleanUid = sanitizeScopeUid(uid)
+        synchronized(lock) {
+            activeUserScope = cleanUid
+            if (cleanUid != null && context != null) {
+                val appCtx = context.applicationContext ?: context
+                val settings = appCtx.getSharedPreferences(PREFS_SETTINGS_NAME, Context.MODE_PRIVATE)
+                val legacyOwner = settings.getString(KEY_LEGACY_OWNER_UID, null)
+                if (legacyOwner.isNullOrBlank()) {
+                    val legacyBm = appCtx.getSharedPreferences(PREFS_BOOKMARKS_NAME, Context.MODE_PRIVATE)
+                    val legacyHl = appCtx.getSharedPreferences(PREFS_HIGHLIGHTS_NAME, Context.MODE_PRIVATE)
+                    val bmRaw = legacyBm.getString(KEY_SAVED_VERSES, null)
+                    val hlRaw = legacyHl.getString(KEY_HIGHLIGHTED_VERSES, null)
+                    val userBm = appCtx.getSharedPreferences("${PREFS_BOOKMARKS_NAME}_$cleanUid", Context.MODE_PRIVATE)
+                    val userHl = appCtx.getSharedPreferences("${PREFS_HIGHLIGHTS_NAME}_$cleanUid", Context.MODE_PRIVATE)
+                    if (!bmRaw.isNullOrBlank() && userBm.getString(KEY_SAVED_VERSES, null).isNullOrBlank()) {
+                        userBm.edit { putString(KEY_SAVED_VERSES, bmRaw) }
+                    }
+                    if (!hlRaw.isNullOrBlank() && userHl.getString(KEY_HIGHLIGHTED_VERSES, null).isNullOrBlank()) {
+                        userHl.edit { putString(KEY_HIGHLIGHTED_VERSES, hlRaw) }
+                    }
+                    settings.edit { putString(KEY_LEGACY_OWNER_UID, cleanUid) }
+                }
+            }
+        }
+    }
+
+    private fun bookmarksPrefsName(uidOverride: String? = null): String {
+        val scope = sanitizeScopeUid(uidOverride) ?: activeUserScope
+        return if (scope != null) "${PREFS_BOOKMARKS_NAME}_$scope" else PREFS_BOOKMARKS_NAME
+    }
+
+    private fun highlightsPrefsName(uidOverride: String? = null): String {
+        val scope = sanitizeScopeUid(uidOverride) ?: activeUserScope
+        return if (scope != null) "${PREFS_HIGHLIGHTS_NAME}_$scope" else PREFS_HIGHLIGHTS_NAME
+    }
+
+    private fun notesPrefsName(uidOverride: String? = null): String {
+        val scope = sanitizeScopeUid(uidOverride) ?: activeUserScope
+        return if (scope != null) "${PREFS_NOTES_NAME}_$scope" else PREFS_NOTES_NAME
+    }
 
     @Volatile
     private var translationLoaded = false
@@ -333,10 +407,10 @@ object BibleVerseRepository {
         }
     }
 
-    fun getSavedVerses(context: Context): List<SavedBibleVerse> {
+    fun getSavedVerses(context: Context, userUid: String? = null): List<SavedBibleVerse> {
         synchronized(lock) {
             val prefs = (context.applicationContext ?: context)
-                .getSharedPreferences(PREFS_BOOKMARKS_NAME, Context.MODE_PRIVATE)
+                .getSharedPreferences(bookmarksPrefsName(userUid), Context.MODE_PRIVATE)
             val raw = prefs.getString(KEY_SAVED_VERSES, null) ?: return emptyList()
             val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
             val out = mutableListOf<SavedBibleVerse>()
@@ -427,16 +501,16 @@ object BibleVerseRepository {
                 )
             }
             val prefs = (context.applicationContext ?: context)
-                .getSharedPreferences(PREFS_BOOKMARKS_NAME, Context.MODE_PRIVATE)
+                .getSharedPreferences(bookmarksPrefsName(), Context.MODE_PRIVATE)
             prefs.edit { putString(KEY_SAVED_VERSES, arr.toString()) }
         }
         return trimmed
     }
 
-    fun getHighlights(context: Context): List<BibleVerseHighlight> {
+    fun getHighlights(context: Context, userUid: String? = null): List<BibleVerseHighlight> {
         synchronized(lock) {
             val prefs = (context.applicationContext ?: context)
-                .getSharedPreferences(PREFS_HIGHLIGHTS_NAME, Context.MODE_PRIVATE)
+                .getSharedPreferences(highlightsPrefsName(userUid), Context.MODE_PRIVATE)
             val raw = prefs.getString(KEY_HIGHLIGHTED_VERSES, null) ?: return emptyList()
             val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
             val out = mutableListOf<BibleVerseHighlight>()
@@ -461,6 +535,44 @@ object BibleVerseRepository {
                 )
             }
             return out.sortedByDescending { it.updatedAtMillis }
+        }
+    }
+
+    fun getRecentHighlightColors(context: Context, userUid: String? = null): List<String> {
+        synchronized(lock) {
+            val prefs = (context.applicationContext ?: context)
+                .getSharedPreferences(highlightsPrefsName(userUid), Context.MODE_PRIVATE)
+            val raw = prefs.getString(KEY_RECENT_HIGHLIGHT_COLORS, null) ?: return emptyList()
+            val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
+            val out = mutableListOf<String>()
+            for (i in 0 until arr.length()) {
+                val normalized = BibleHighlightColor.normalizeColorCode(arr.optString(i)) ?: continue
+                if (out.none { it.equals(normalized, ignoreCase = true) }) {
+                    out.add(normalized)
+                }
+                if (out.size >= MAX_RECENT_HIGHLIGHT_COLORS) break
+            }
+            return out
+        }
+    }
+
+    fun recordRecentHighlightColor(
+        context: Context,
+        colorCode: String,
+        userUid: String? = null
+    ): List<String> {
+        val normalized = BibleHighlightColor.normalizeColorCode(colorCode)
+            ?: return getRecentHighlightColors(context, userUid)
+        synchronized(lock) {
+            val current = getRecentHighlightColors(context, userUid)
+                .filterNot { it.equals(normalized, ignoreCase = true) }
+            val updated = (listOf(normalized) + current).take(MAX_RECENT_HIGHLIGHT_COLORS)
+            val arr = JSONArray()
+            updated.forEach { arr.put(it) }
+            val prefs = (context.applicationContext ?: context)
+                .getSharedPreferences(highlightsPrefsName(userUid), Context.MODE_PRIVATE)
+            prefs.edit { putString(KEY_RECENT_HIGHLIGHT_COLORS, arr.toString()) }
+            return updated
         }
     }
 
@@ -556,7 +668,7 @@ object BibleVerseRepository {
                 )
             }
             val prefs = (context.applicationContext ?: context)
-                .getSharedPreferences(PREFS_HIGHLIGHTS_NAME, Context.MODE_PRIVATE)
+                .getSharedPreferences(highlightsPrefsName(), Context.MODE_PRIVATE)
             prefs.edit { putString(KEY_HIGHLIGHTED_VERSES, arr.toString()) }
         }
         return trimmed
@@ -626,7 +738,7 @@ object BibleVerseRepository {
                 )
             }
             val prefs = (context.applicationContext ?: context)
-                .getSharedPreferences(PREFS_BOOKMARKS_NAME, Context.MODE_PRIVATE)
+                .getSharedPreferences(bookmarksPrefsName(), Context.MODE_PRIVATE)
             prefs.edit { putString(KEY_SAVED_VERSES, arr.toString()) }
         }
         return trimmed
@@ -717,7 +829,7 @@ object BibleVerseRepository {
                 )
             }
             val prefs = (context.applicationContext ?: context)
-                .getSharedPreferences(PREFS_HIGHLIGHTS_NAME, Context.MODE_PRIVATE)
+                .getSharedPreferences(highlightsPrefsName(), Context.MODE_PRIVATE)
             prefs.edit { putString(KEY_HIGHLIGHTED_VERSES, arr.toString()) }
         }
         return trimmed
@@ -745,7 +857,8 @@ object BibleVerseRepository {
 
     fun replaceSavedVerses(
         context: Context,
-        items: List<SavedBibleVerse>
+        items: List<SavedBibleVerse>,
+        userUid: String? = null
     ): List<SavedBibleVerse> {
         val trimmed = items
             .distinctBy { it.id }
@@ -768,7 +881,7 @@ object BibleVerseRepository {
                 )
             }
             val prefs = (context.applicationContext ?: context)
-                .getSharedPreferences(PREFS_BOOKMARKS_NAME, Context.MODE_PRIVATE)
+                .getSharedPreferences(bookmarksPrefsName(userUid), Context.MODE_PRIVATE)
             prefs.edit { putString(KEY_SAVED_VERSES, arr.toString()) }
         }
         return trimmed
@@ -776,7 +889,8 @@ object BibleVerseRepository {
 
     fun replaceHighlights(
         context: Context,
-        items: List<BibleVerseHighlight>
+        items: List<BibleVerseHighlight>,
+        userUid: String? = null
     ): List<BibleVerseHighlight> {
         val trimmed = items
             .mapNotNull { item ->
@@ -804,8 +918,114 @@ object BibleVerseRepository {
                 )
             }
             val prefs = (context.applicationContext ?: context)
-                .getSharedPreferences(PREFS_HIGHLIGHTS_NAME, Context.MODE_PRIVATE)
+                .getSharedPreferences(highlightsPrefsName(userUid), Context.MODE_PRIVATE)
             prefs.edit { putString(KEY_HIGHLIGHTED_VERSES, arr.toString()) }
+        }
+        return trimmed
+    }
+
+    fun getNotes(context: Context, userUid: String? = null): List<BibleVerseNote> {
+        synchronized(lock) {
+            val prefs = (context.applicationContext ?: context)
+                .getSharedPreferences(notesPrefsName(userUid), Context.MODE_PRIVATE)
+            val raw = prefs.getString(KEY_VERSE_NOTES, null) ?: return emptyList()
+            val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
+            val out = mutableListOf<BibleVerseNote>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val id = obj.optString("id").trim()
+                val text = obj.optString("text").trim()
+                val noteText = obj.optString("noteText").trim()
+                if (id.isBlank() || text.isBlank() || noteText.isBlank()) continue
+                out.add(
+                    BibleVerseNote(
+                        id = id,
+                        usfmBook = obj.optString("usfmBook").trim(),
+                        chapter = obj.optInt("chapter", 1).coerceAtLeast(1),
+                        verseNumber = obj.optInt("verseNumber", 1).coerceAtLeast(1),
+                        reference = obj.optString("reference").trim(),
+                        text = text,
+                        translationCode = obj.optString("translationCode").ifBlank { BibleTranslation.DEFAULT.code },
+                        noteText = noteText.take(MAX_NOTE_TEXT_CHARS),
+                        updatedAtMillis = obj.optLong("updatedAtMillis", 0L)
+                    )
+                )
+            }
+            return out.sortedByDescending { it.updatedAtMillis }
+        }
+    }
+
+    fun saveVerseNoteByCode(
+        context: Context,
+        book: BibleBookEntry,
+        chapter: Int,
+        verseNumber: Int,
+        verseText: String,
+        translationCode: String,
+        bookDisplayName: String,
+        noteText: String
+    ): List<BibleVerseNote> {
+        val cleanCode = translationCode.trim().uppercase(Locale.ROOT).ifBlank { BibleTranslation.DEFAULT.code }
+        val cleanNote = noteText.trim().take(MAX_NOTE_TEXT_CHARS)
+        val id = buildVerseId(cleanCode, book.usfmCode, chapter, verseNumber)
+        val current = getNotes(context).filterNot { it.id == id }.toMutableList()
+        if (cleanNote.isNotEmpty()) {
+            current.add(
+                0,
+                BibleVerseNote(
+                    id = id,
+                    usfmBook = book.usfmCode,
+                    chapter = chapter,
+                    verseNumber = verseNumber,
+                    reference = "$bookDisplayName $chapter:$verseNumber".take(120),
+                    text = verseText.trim().take(4000),
+                    translationCode = cleanCode,
+                    noteText = cleanNote,
+                    updatedAtMillis = System.currentTimeMillis()
+                )
+            )
+        }
+        return replaceNotes(context, current)
+    }
+
+    fun deleteVerseNote(
+        context: Context,
+        noteId: String
+    ): List<BibleVerseNote> {
+        val updated = getNotes(context).filterNot { it.id == noteId }
+        return replaceNotes(context, updated)
+    }
+
+    fun replaceNotes(
+        context: Context,
+        items: List<BibleVerseNote>,
+        userUid: String? = null
+    ): List<BibleVerseNote> {
+        val trimmed = items
+            .filter { it.noteText.isNotBlank() && it.text.isNotBlank() }
+            .distinctBy { it.id }
+            .sortedByDescending { it.updatedAtMillis }
+            .take(MAX_VERSE_NOTES)
+        synchronized(lock) {
+            val arr = JSONArray()
+            trimmed.forEach { item ->
+                arr.put(
+                    JSONObject().apply {
+                        put("id", item.id)
+                        put("usfmBook", item.usfmBook)
+                        put("chapter", item.chapter)
+                        put("verseNumber", item.verseNumber)
+                        put("reference", item.reference)
+                        put("text", item.text)
+                        put("translationCode", item.translationCode)
+                        put("noteText", item.noteText.take(MAX_NOTE_TEXT_CHARS))
+                        put("updatedAtMillis", item.updatedAtMillis)
+                    }
+                )
+            }
+            val prefs = (context.applicationContext ?: context)
+                .getSharedPreferences(notesPrefsName(userUid), Context.MODE_PRIVATE)
+            prefs.edit { putString(KEY_VERSE_NOTES, arr.toString()) }
         }
         return trimmed
     }
@@ -871,7 +1091,25 @@ object BibleVerseRepository {
         for (url in urlsToTry) {
             val html = fetchHtmlWithRedirects(url, translation.acceptLanguageHeader) ?: continue
             parsed = parseBibleComChapterHtml(html, book.usfmCode, safeChapter)
-            if (parsed.isNotEmpty()) break
+            if (parsed.isNotEmpty()) {
+                val contentHtml = NEXT_DATA_REGEX.find(html)?.let { match ->
+                    runCatching {
+                        JSONObject(match.groupValues[1].trim())
+                            .optJSONObject("props")
+                            ?.optJSONObject("pageProps")
+                            ?.optJSONObject("chapterInfo")
+                            ?.optString("content")
+                            .orEmpty()
+                    }.getOrNull().orEmpty()
+                }.orEmpty().ifBlank { html }
+                BibleCrossReferenceRepository.extractAndStoreFromBibleComHtml(
+                    context = context,
+                    html = contentHtml,
+                    usfmBook = book.usfmCode,
+                    chapter = safeChapter
+                )
+                break
+            }
         }
 
         if (parsed.isEmpty()) {

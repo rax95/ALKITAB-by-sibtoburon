@@ -2,7 +2,7 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Warm Sanctuary Editorial Palette for SIB Toburon
+// Warm Sanctuary Editorial Palette for ALKITAB by raxx
 val SanctuaryPine = Color(0xFF165B50)
 val SanctuaryPineDeep = Color(0xFF0E4139)
 val SanctuaryPineLight = Color(0xFF7AD7C7)

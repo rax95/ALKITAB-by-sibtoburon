@@ -5,9 +5,12 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,6 +31,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -49,6 +53,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.example.ui.i18n.tr
+import com.example.ui.screens.resolveHighlightSwatchColor
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -114,6 +119,7 @@ internal fun ColorWheelIcon(
 @Composable
 internal fun BibleColorWheelDialog(
     initialColor: Color,
+    recentColors: List<String> = emptyList(),
     previewReference: String,
     previewVerseText: String,
     showClearHighlight: Boolean,
@@ -323,6 +329,62 @@ internal fun BibleColorWheelDialog(
                             .fillMaxWidth()
                             .testTag("bible_color_wheel_brightness_slider")
                     )
+                }
+
+                if (recentColors.isNotEmpty()) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = tr("Warna Terkini", "Recently Used"),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .testTag("bible_color_wheel_recent_row")
+                        ) {
+                            recentColors.take(7).forEachIndexed { index, code ->
+                                val swatch = resolveHighlightSwatchColor(code)
+                                val isCurrent = colorToHexCode(swatch).equals(hexCode, ignoreCase = true)
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .size(38.dp)
+                                        .clip(CircleShape)
+                                        .clickable {
+                                            val (h, s, v) = swatch.toHsvTriple()
+                                            hue = h
+                                            saturation = s.coerceIn(0f, 1f)
+                                            value = v.coerceIn(0.25f, 1f)
+                                        }
+                                        .testTag("bible_color_wheel_recent_$index")
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .clip(CircleShape)
+                                            .background(swatch)
+                                            .border(
+                                                width = if (isCurrent) 2.5.dp else 1.dp,
+                                                color = if (isCurrent) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.28f)
+                                                },
+                                                shape = CircleShape
+                                            )
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
 
                 // Actions row

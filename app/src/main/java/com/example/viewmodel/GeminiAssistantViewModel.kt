@@ -117,7 +117,7 @@ class GeminiAssistantViewModel : ViewModel() {
             text(
                 """
                 You are a helpful document and presentation summary assistant for the ALKITAB by raxx app.
-                Summarize uploaded church or community documents (PDF, DOCX, PPTX slides, TXT) clearly, accurately, and concisely without inventing facts, dates, or Bible verses not present in the source.
+                Summarize uploaded community documents (PDF, DOCX, PPTX slides, TXT) clearly, accurately, and concisely without inventing facts, dates, or Bible verses not present in the source.
                 Use clean, plain readable formatting with short section headers and concise bullet points.
                 """.trimIndent()
             )
@@ -302,7 +302,7 @@ class GeminiAssistantViewModel : ViewModel() {
         val replyCount = replies.size
         val prompt = if (replies.isEmpty()) {
             """
-            Summarize the following church community discussion post in $targetLanguageLabel.
+            Summarize the following Bible study and community discussion post in $targetLanguageLabel.
             Provide:
             - A brief 1-2 sentence overview of the topic.
             - 2-3 key points, questions, or details mentioned (note that there are no replies yet).
@@ -311,7 +311,7 @@ class GeminiAssistantViewModel : ViewModel() {
             """.trimIndent()
         } else {
             """
-            Summarize the following church community discussion thread (original post plus $replyCount replies) in $targetLanguageLabel.
+            Summarize the following Bible study and community discussion thread (original post plus $replyCount replies) in $targetLanguageLabel.
             Provide:
             1. Topic overview (1-2 sentences)
             2. Key points & perspectives from the replies (concise bullet points, attributing participants where helpful)
@@ -835,7 +835,7 @@ class GeminiAssistantViewModel : ViewModel() {
                         return
                     }
                     val indent = "  ".repeat(depth.coerceAtMost(4))
-                    val author = reply.authorName.trim().ifBlank { "Jemaat" }
+                    val author = reply.authorName.trim().ifBlank { "Pengguna" }
                     val replyTarget = reply.replyToAuthorName?.trim()?.takeIf { it.isNotBlank() }
                         ?.let { " -> @$it" } ?: ""
                     val body = buildString {

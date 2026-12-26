@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
@@ -240,7 +241,7 @@ fun AppVersionFooterCard(
             if (availableUpdate != null) {
                 Text(
                     text = tr(
-                        "Kemas kini baharu v${availableUpdate.latestVersionName} (Kod ${availableUpdate.latestVersionCode}) kini tersedia untuk jemaat.",
+                        "Kemas kini baharu v${availableUpdate.latestVersionName} (Kod ${availableUpdate.latestVersionCode}) kini tersedia.",
                         "A new update v${availableUpdate.latestVersionName} (Build ${availableUpdate.latestVersionCode}) is now available."
                     ),
                     style = MaterialTheme.typography.bodySmall,
@@ -306,6 +307,7 @@ fun AppUpdateAvailableDialog(
             )
         },
         text = {
+            SelectionContainer {
             Column(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier
@@ -393,6 +395,7 @@ fun AppUpdateAvailableDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+            }
             }
         },
         confirmButton = {

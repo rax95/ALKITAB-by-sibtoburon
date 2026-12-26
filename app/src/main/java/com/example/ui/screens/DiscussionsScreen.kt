@@ -582,7 +582,7 @@ private fun DiscussionFeedPane(
                         .padding(horizontal = 16.dp, vertical = 12.dp)
                 ) {
                     ExpressivePageHeader(
-                        title = tr("Perbincangan Jemaat", "Community Discussions"),
+                        title = tr("Perbincangan Komuniti", "Community Discussions"),
                         subtitle = tr(
                             "Kongsi tajuk, idea, pautan, gambar & fail (PDF/DOCX/PPTX/TXT)",
                             "Share topics, links, photos & files (PDF/DOCX/PPTX/TXT)"
@@ -672,8 +672,8 @@ private fun DiscussionFeedPane(
                                 )
                             } else {
                                 tr(
-                                    "Mulakan topik pertama untuk berbincang, berkongsi pautan, atau menghantar gambar bersama jemaat!",
-                                    "Start the first topic to discuss, share links, or post images with the congregation!"
+                                    "Mulakan topik pertama untuk berbincang, berkongsi pautan, atau menghantar gambar bersama komuniti!",
+                                    "Start the first topic to discuss, share links, or post images with the community!"
                                 )
                             },
                             isAdmin = !isGuest && searchQuery.isBlank(),
@@ -775,7 +775,7 @@ private fun DiscussionFeedCard(
         .filter { it.isNotBlank() }
         .take(2)
         .joinToString("") { it.first().uppercaseChar().toString() }
-        .ifBlank { "ST" }
+        .ifBlank { "AR" }
 
     Card(
         onClick = onClick,
@@ -1206,7 +1206,7 @@ private fun DiscussionDetailPane(
                             .filter { it.isNotBlank() }
                             .take(2)
                             .joinToString("") { it.first().uppercaseChar().toString() }
-                            .ifBlank { "ST" }
+                            .ifBlank { "AR" }
                         Surface(
                             shape = CircleShape,
                             color = MaterialTheme.colorScheme.primaryContainer,

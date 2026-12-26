@@ -53,7 +53,11 @@ internal fun hasRequiredDriveScope(grantedScopes: List<String>): Boolean {
     return grantedScopes.isEmpty() || grantedScopes.any { it.equals(DRIVE_FILE_SCOPE, ignoreCase = true) }
 }
 
-internal fun parseDriveHttpError(code: Int, body: String): DriveErrorInfo {
+internal fun parseDriveHttpError(
+    code: Int,
+    body: String,
+    accountEmailHint: String? = null
+): DriveErrorInfo {
     var apiMessage: String? = null
     var reason: String? = null
     var detailReason: String? = null
@@ -103,6 +107,8 @@ internal fun parseDriveHttpError(code: Int, body: String): DriveErrorInfo {
     val isRateLimit = effectiveReason.equals("rateLimitExceeded", ignoreCase = true) ||
         effectiveReason.equals("userRateLimitExceeded", ignoreCase = true)
 
+    val targetAccount = accountEmailHint?.trim()?.takeIf { it.isNotBlank() } ?: APK_BACKUP_ALLOWED_EMAIL
+
     val userMessage = when {
         isApiDisabled -> {
             val base = AppLanguageManager.tr(
@@ -112,8 +118,8 @@ internal fun parseDriveHttpError(code: Int, body: String): DriveErrorInfo {
             if (!apiMessage.isNullOrBlank()) "$base ($apiMessage)" else base
         }
         isQuotaError -> AppLanguageManager.tr(
-            "Ruang simpanan Google Drive penuh. Kosongkan ruang pada akaun $APK_BACKUP_ALLOWED_EMAIL dan cuba semula.",
-            "Google Drive storage is full. Free up space on $APK_BACKUP_ALLOWED_EMAIL and try again."
+            "Ruang simpanan Google Drive penuh. Kosongkan ruang pada akaun $targetAccount dan cuba semula.",
+            "Google Drive storage is full. Free up space on $targetAccount and try again."
         )
         isRateLimit -> AppLanguageManager.tr(
             "Had permintaan Google Drive dicapai ($code). Sila cuba sebentar lagi.",
@@ -122,8 +128,8 @@ internal fun parseDriveHttpError(code: Int, body: String): DriveErrorInfo {
         isScopeOrAuthError -> {
             val detail = listOfNotNull(effectiveReason, apiMessage).joinToString(": ").ifBlank { null }
             val base = AppLanguageManager.tr(
-                "Akses Google Drive ditolak ($code). Token lama akan dibersihkan — sila cuba semula, pilih $APK_BACKUP_ALLOWED_EMAIL dan benarkan akses Google Drive.",
-                "Google Drive access denied ($code). Cached token was cleared — please try again, choose $APK_BACKUP_ALLOWED_EMAIL, and grant Google Drive permission."
+                "Akses Google Drive ditolak ($code). Token lama akan dibersihkan — sila cuba semula, pilih $targetAccount dan benarkan akses Google Drive.",
+                "Google Drive access denied ($code). Cached token was cleared — please try again, choose $targetAccount, and grant Google Drive permission."
             )
             if (detail != null) "$base [$detail]" else base
         }

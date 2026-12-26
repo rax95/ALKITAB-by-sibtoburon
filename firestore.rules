@@ -219,6 +219,18 @@ service cloud.firestore {
         isValidTimestamp(data.updatedAt);
     }
 
+    function isValidBibleNote(data) {
+      return data.usfmBook is string && data.usfmBook.size() >= 2 && data.usfmBook.size() <= 10 && data.usfmBook.matches('^[A-Z0-9]+$') &&
+        data.chapter is int && data.chapter >= 1 && data.chapter <= 200 &&
+        data.verseNumber is int && data.verseNumber >= 1 && data.verseNumber <= 200 &&
+        data.reference is string && data.reference.size() >= 1 && data.reference.size() <= 120 &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 4000 &&
+        data.translationCode is string && data.translationCode.size() >= 1 && data.translationCode.size() <= 16 && data.translationCode.matches('^[A-Z0-9]+$') &&
+        data.noteText is string && data.noteText.size() >= 1 && data.noteText.size() <= 4000 &&
+        data.updatedAtMillis is int && data.updatedAtMillis >= 0 && data.updatedAtMillis <= 9999999999999 &&
+        isValidTimestamp(data.updatedAt);
+    }
+
     function isValidBibleFileNameForFormat(fileName, fileFormat) {
       return (fileFormat == 'USFM' &&
           !fileName.matches('(?i).*\\.(sfm|usfx)\\.zip$') &&
@@ -403,6 +415,24 @@ service cloud.firestore {
           incoming().keys().hasOnly([
             'usfmBook', 'chapter', 'verseNumber', 'reference',
             'text', 'translationCode', 'colorCode', 'updatedAtMillis', 'updatedAt'
+          ]);
+      }
+
+      // 2c-2. Nota Ayat Alkitab (/users/{userId}/bible_notes/{noteId})
+      match /bible_notes/{noteId} {
+        allow list: if isOwner(userId);
+        allow get, delete: if isOwner(userId) && isValidId(noteId);
+
+        allow create, update: if isOwner(userId) &&
+          isValidId(noteId) &&
+          isValidBibleNote(incoming()) &&
+          incoming().keys().hasAll([
+            'usfmBook', 'chapter', 'verseNumber', 'reference',
+            'text', 'translationCode', 'noteText', 'updatedAtMillis', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'usfmBook', 'chapter', 'verseNumber', 'reference',
+            'text', 'translationCode', 'noteText', 'updatedAtMillis', 'updatedAt'
           ]);
       }
 

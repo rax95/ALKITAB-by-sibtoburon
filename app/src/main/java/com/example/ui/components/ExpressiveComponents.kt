@@ -46,16 +46,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
 import com.example.R
 import com.example.ui.theme.ExpressiveMotion
 
@@ -247,28 +244,20 @@ fun <T> ExpressiveFloatingNavRail(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 8.dp, vertical = 14.dp)
         ) {
-            val navContext = LocalContext.current
             Surface(
                 shape = CircleShape,
-                color = Color.White,
-                shadowElevation = 3.dp,
+                color = MaterialTheme.colorScheme.primaryContainer,
+                shadowElevation = 2.dp,
                 modifier = Modifier.size(46.dp)
             ) {
-                AsyncImage(
-                    model = remember(navContext) {
-                        ImageRequest.Builder(navContext)
-                            .data(R.drawable.sib_toburon_logo)
-                            .size(144)
-                            .crossfade(false)
-                            .build()
-                    },
-                    contentDescription = appName,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(3.dp)
-                        .clip(CircleShape)
-                )
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_tab_cross_filled),
+                        contentDescription = appName,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(6.dp))

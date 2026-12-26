@@ -196,6 +196,61 @@
         "updatedAt"
       ]
     },
+    "BibleNote": {
+      "title": "BibleNote",
+      "description": "Synced personal Bible verse study note owned by the signed-in user.",
+      "type": "object",
+      "properties": {
+        "usfmBook": {
+          "type": "string",
+          "description": "USFM book code (e.g. JHN, GEN, 1CO)"
+        },
+        "chapter": {
+          "type": "integer",
+          "description": "Chapter number (1-200)"
+        },
+        "verseNumber": {
+          "type": "integer",
+          "description": "Verse number (1-200)"
+        },
+        "reference": {
+          "type": "string",
+          "description": "Formatted passage reference (1-120 characters)"
+        },
+        "text": {
+          "type": "string",
+          "description": "Verse text snapshot (1-4000 characters)"
+        },
+        "translationCode": {
+          "type": "string",
+          "description": "Bible translation code (e.g. BM, TB, BDK, NIV, NLT, NKJV)"
+        },
+        "noteText": {
+          "type": "string",
+          "description": "User personal note text (1-4000 characters)"
+        },
+        "updatedAtMillis": {
+          "type": "integer",
+          "description": "Client timestamp in epoch millis when note was saved or edited"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last sync (FieldValue.serverTimestamp())"
+        }
+      },
+      "required": [
+        "usfmBook",
+        "chapter",
+        "verseNumber",
+        "reference",
+        "text",
+        "translationCode",
+        "noteText",
+        "updatedAtMillis",
+        "updatedAt"
+      ]
+    },
     "DiscussionPostLike": {
       "title": "DiscussionPostLike",
       "description": "Per-user atomic like marker for a community discussion post.",
@@ -475,6 +530,10 @@
     "/users/{userId}/bible_highlights/{highlightId}": {
       "schema": { "$ref": "#/entities/BibleHighlight" },
       "description": "Automatically synced Bible verse color highlights per user"
+    },
+    "/users/{userId}/bible_notes/{noteId}": {
+      "schema": { "$ref": "#/entities/BibleNote" },
+      "description": "Automatically synced personal Bible verse notes per user"
     },
     "/users/{userId}/liked_discussions/{discussionId}": {
       "schema": { "$ref": "#/entities/DiscussionPostLike" },

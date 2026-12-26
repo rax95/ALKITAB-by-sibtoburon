@@ -22,8 +22,12 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -33,6 +37,7 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.StickyNote2
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -56,6 +61,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.BibleBookEntry
@@ -75,6 +81,7 @@ import androidx.compose.material.icons.filled.FormatColorFill
 import androidx.compose.ui.draw.clip
 import com.example.data.BibleHighlightColor
 import com.example.data.BibleVerseHighlight
+import com.example.data.BibleVerseNote
 import com.example.ui.theme.BibleHighlightBlueDark
 import com.example.ui.theme.BibleHighlightBlueLight
 import com.example.ui.theme.BibleHighlightBlueSwatch
@@ -176,7 +183,8 @@ private enum class BiblePickerMode {
     OLD_TESTAMENT,
     NEW_TESTAMENT,
     SAVED,
-    HIGHLIGHTS
+    HIGHLIGHTS,
+    NOTES
 }
 
 private data class QuickPassageShortcut(
@@ -203,12 +211,18 @@ internal fun BibleBookChapterPickerSheet(
     translation: BibleTranslation,
     savedVerses: List<SavedBibleVerse>,
     highlightedVerses: List<BibleVerseHighlight> = emptyList(),
+    notes: List<BibleVerseNote> = emptyList(),
     initialSavedTab: Boolean = false,
     onSelectPassage: (book: BibleBookEntry, chapter: Int) -> Unit,
+    onSelectVerse: (book: BibleBookEntry, chapter: Int, verseNumber: Int) -> Unit = { book, chapter, _ ->
+        onSelectPassage(book, chapter)
+    },
     onSelectSavedVerse: (SavedBibleVerse) -> Unit,
     onRemoveSavedVerse: (SavedBibleVerse) -> Unit,
     onSelectHighlightedVerse: (BibleVerseHighlight) -> Unit = {},
     onRemoveHighlight: (BibleVerseHighlight) -> Unit = {},
+    onSelectNote: (BibleVerseNote) -> Unit = {},
+    onDeleteNote: (BibleVerseNote) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -231,7 +245,7 @@ internal fun BibleBookChapterPickerSheet(
             val matchesTestament = when (pickerMode) {
                 BiblePickerMode.OLD_TESTAMENT -> BibleVerseDetector.isOldTestament(entry.usfmCode)
                 BiblePickerMode.NEW_TESTAMENT -> !BibleVerseDetector.isOldTestament(entry.usfmCode)
-                BiblePickerMode.SAVED, BiblePickerMode.HIGHLIGHTS -> false
+                BiblePickerMode.SAVED, BiblePickerMode.HIGHLIGHTS, BiblePickerMode.NOTES -> false
             }
             if (!matchesTestament && query.isEmpty()) return@filter false
             if (query.isEmpty()) return@filter true
@@ -242,11 +256,23 @@ internal fun BibleBookChapterPickerSheet(
         }
     }
 
+    val detectedVerseJump = remember(searchQuery, translation) {
+        val trimmed = searchQuery.trim()
+        if (trimmed.isEmpty()) return@remember null
+        val match = BibleVerseDetector.extractDetectedBibleVerses(trimmed).firstOrNull() ?: return@remember null
+        val bookEntry = BibleVerseDetector.bookByUsfm(match.usfmBook) ?: return@remember null
+        val maxCh = BibleVerseDetector.chapterCountFor(bookEntry.usfmCode)
+        val safeChapter = match.chapter.coerceIn(1, maxCh)
+        val firstVerse = match.verseSpec.takeWhile { it.isDigit() }.toIntOrNull()?.takeIf { it > 0 }
+        Triple(bookEntry, safeChapter, firstVerse)
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
+        SelectionContainer {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -449,9 +475,34 @@ internal fun BibleBookChapterPickerSheet(
                                 .testTag("bible_picker_tab_highlights")
                         )
                     }
+                    item {
+                        FilterChip(
+                            selected = pickerMode == BiblePickerMode.NOTES,
+                            onClick = { pickerMode = BiblePickerMode.NOTES },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Filled.StickyNote2,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = tr("Nota (${notes.size})", "Notes (${notes.size})"),
+                                    maxLines = 1
+                                )
+                            },
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("bible_picker_tab_notes")
+                        )
+                    }
                 }
 
-                if (pickerMode != BiblePickerMode.SAVED && pickerMode != BiblePickerMode.HIGHLIGHTS) {
+                if (pickerMode != BiblePickerMode.SAVED &&
+                    pickerMode != BiblePickerMode.HIGHLIGHTS &&
+                    pickerMode != BiblePickerMode.NOTES
+                ) {
                     Spacer(modifier = Modifier.height(8.dp))
                     OutlinedTextField(
                         value = searchQuery,
@@ -474,13 +525,71 @@ internal fun BibleBookChapterPickerSheet(
                             }
                         },
                         placeholder = {
-                            Text(tr("Cari kitab (cth. Yohanes, Mazmur)…", "Search book (e.g. John, Psalms)…"))
+                            Text(tr("Cari kitab atau ayat (cth. Yohanes 3:16)…", "Search book or verse (e.g. John 3:16)…"))
                         },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(
+                            onSearch = {
+                                val jump = detectedVerseJump
+                                if (jump != null) {
+                                    val (bookEntry, ch, v) = jump
+                                    if (v != null) onSelectVerse(bookEntry, ch, v)
+                                    else onSelectPassage(bookEntry, ch)
+                                    onDismiss()
+                                }
+                            }
+                        ),
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("bible_book_search_input")
                     )
+                    if (detectedVerseJump != null) {
+                        val (targetBook, targetChapter, targetVerse) = detectedVerseJump
+                        val targetLabel = if (targetVerse != null) {
+                            "${targetBook.displayNameFor(translation)} $targetChapter:$targetVerse"
+                        } else {
+                            "${targetBook.displayNameFor(translation)} $targetChapter"
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Surface(
+                            onClick = {
+                                if (targetVerse != null) onSelectVerse(targetBook, targetChapter, targetVerse)
+                                else onSelectPassage(targetBook, targetChapter)
+                                onDismiss()
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("bible_picker_jump_reference_chip")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Search,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = tr("Lompat ke $targetLabel", "Jump to $targetLabel"),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
                     if (searchQuery.isBlank()) {
                         Spacer(modifier = Modifier.height(8.dp))
                         LazyRow(
@@ -733,7 +842,7 @@ internal fun BibleBookChapterPickerSheet(
                             }
                         }
                     }
-                } else {
+                } else if (pickerMode == BiblePickerMode.HIGHLIGHTS) {
                     Spacer(modifier = Modifier.height(10.dp))
                     if (highlightedVerses.isEmpty()) {
                         Box(
@@ -882,8 +991,165 @@ internal fun BibleBookChapterPickerSheet(
                             }
                         }
                     }
+                } else {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    if (notes.isEmpty()) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                                .padding(24.dp)
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.StickyNote2,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                                    modifier = Modifier.size(40.dp)
+                                )
+                                Text(
+                                    text = tr("Belum ada nota ayat", "No verse notes yet"),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = tr(
+                                        "Ketik mana-mana ayat dan tekan Nota untuk menulis renungan peribadi.",
+                                        "Tap any verse and choose Note to write a personal reflection."
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    } else {
+                        val appLang = LocalAppLanguage.current
+                        val groupedNotes = remember(notes) {
+                            notes
+                                .sortedByDescending { it.updatedAtMillis }
+                                .groupBy { dateGroupKeyFor(it.updatedAtMillis) }
+                                .entries
+                                .toList()
+                        }
+                        LazyColumn(
+                            contentPadding = PaddingValues(bottom = 24.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                                .testTag("bible_notes_list")
+                        ) {
+                            groupedNotes.forEach { (groupKey, notesInGroup) ->
+                                item(key = "note_header_$groupKey") {
+                                    Text(
+                                        text = formatDateGroupHeader(
+                                            key = groupKey,
+                                            sampleMillis = notesInGroup.first().updatedAtMillis,
+                                            lang = appLang
+                                        ),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(start = 4.dp, top = 6.dp, bottom = 2.dp)
+                                    )
+                                }
+                                items(notesInGroup, key = { it.id }) { note ->
+                                    val timeLabel = remember(note.updatedAtMillis, appLang) {
+                                        formatVerseCreatedDateTime(note.updatedAtMillis, appLang)
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                        border = BorderStroke(
+                                            1.dp,
+                                            MaterialTheme.colorScheme.tertiary.copy(alpha = 0.45f)
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                onSelectNote(note)
+                                                onDismiss()
+                                            }
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.Top,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 4.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.StickyNote2,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.tertiary,
+                                                modifier = Modifier
+                                                    .padding(top = 2.dp, end = 10.dp)
+                                                    .size(18.dp)
+                                            )
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "${note.reference} (${note.translationCode})",
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                                if (timeLabel.isNotBlank()) {
+                                                    Spacer(modifier = Modifier.height(2.dp))
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Filled.Schedule,
+                                                            contentDescription = null,
+                                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            modifier = Modifier.size(12.dp)
+                                                        )
+                                                        Text(
+                                                            text = timeLabel,
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
+                                                }
+                                                Spacer(modifier = Modifier.height(4.dp))
+                                                Text(
+                                                    text = note.noteText,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 4,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Spacer(modifier = Modifier.height(4.dp))
+                                                Text(
+                                                    text = note.text,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            IconButton(onClick = { onDeleteNote(note) }) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.DeleteOutline,
+                                                    contentDescription = tr("Padam nota", "Delete note"),
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
+        }
         }
     }
 }
@@ -910,6 +1176,7 @@ internal fun BibleTranslationPickerSheet(
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
+        SelectionContainer {
         LazyColumn(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1267,6 +1534,7 @@ internal fun BibleTranslationPickerSheet(
                     }
                 }
             }
+        }
         }
     }
 }

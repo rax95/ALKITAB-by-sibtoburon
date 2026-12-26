@@ -144,6 +144,7 @@ fun ProfileAdminScreen(
     onBackupApkToDrive: () -> Unit = {},
     bibleBookmarkCount: Int = 0,
     bibleHighlightCount: Int = 0,
+    bibleNoteCount: Int = 0,
     isBibleCloudSynced: Boolean = false,
     bibleDriveBackupState: BibleDriveBackupState = BibleDriveBackupState.Idle,
     bibleDriveRestoreState: BibleDriveRestoreState = BibleDriveRestoreState.Idle,
@@ -286,7 +287,7 @@ fun ProfileAdminScreen(
                 )
             }
 
-            // 1. Account Identity Header (Tap avatar to change photo, tap name to open Member Profile)
+            // 1. Account Identity Header (Tap avatar to change photo, tap name to open Account Profile)
             item(key = "account_header") {
                 Card(
                     shape = MaterialTheme.shapes.large,
@@ -300,7 +301,7 @@ fun ProfileAdminScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            val initials = currentDisplayName.trim().take(2).uppercase().ifBlank { "ST" }
+                            val initials = currentDisplayName.trim().take(2).uppercase().ifBlank { "AR" }
 
                             // Top-left clickable Profile Photo Avatar
                             Box(
@@ -474,6 +475,8 @@ fun ProfileAdminScreen(
                 BibleDriveBackupCard(
                     bookmarkCount = bibleBookmarkCount,
                     highlightCount = bibleHighlightCount,
+                    noteCount = bibleNoteCount,
+                    accountEmail = email,
                     isCloudSynced = isBibleCloudSynced,
                     backupState = bibleDriveBackupState,
                     restoreState = bibleDriveRestoreState,

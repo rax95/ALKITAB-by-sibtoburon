@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
@@ -518,12 +519,14 @@ fun AdminBibleTranslationCard(
                 Text(tr("Padam Terjemahan?", "Delete Translation?"))
             },
             text = {
-                Text(
-                    tr(
-                        "\"${target.displayName} (${target.cleanCode})\" akan dibuang daripada senarai muat turun untuk semua pengguna.",
-                        "\"${target.displayName} (${target.cleanCode})\" will be removed from the download list for all users."
+                SelectionContainer {
+                    Text(
+                        tr(
+                            "\"${target.displayName} (${target.cleanCode})\" akan dibuang daripada senarai muat turun untuk semua pengguna.",
+                            "\"${target.displayName} (${target.cleanCode})\" will be removed from the download list for all users."
+                        )
                     )
-                )
+                }
             },
             confirmButton = {
                 Button(

@@ -199,7 +199,7 @@ class BulletinRepository(
         }
     }
 
-    // --- JEMAAT BOOKMARKS & PROFILE ---
+    // --- USER BOOKMARKS & PROFILE ---
 
     suspend fun toggleBookmark(
         itemId: String,
@@ -236,7 +236,7 @@ class BulletinRepository(
         }
     }
 
-    // --- BIBLE BOOKMARKS & HIGHLIGHTS AUTO-SYNC (/users/{uid}/bible_bookmarks & bible_highlights) ---
+    // --- BIBLE BOOKMARKS, HIGHLIGHTS & NOTES AUTO-SYNC (/users/{uid}/bible_*) ---
 
     fun observeBibleBookmarks(uid: String?): Flow<List<SavedBibleVerse>> = flow {
         if (uid.isNullOrBlank()) {
@@ -280,6 +280,27 @@ class BulletinRepository(
         )
     }
 
+    fun observeBibleNotes(uid: String?): Flow<List<BibleVerseNote>> = flow {
+        if (uid.isNullOrBlank()) {
+            emit(emptyList())
+            return@flow
+        }
+        val path = "users/$uid/bible_notes"
+        emitAll(
+            db.collection("users").document(uid).collection("bible_notes")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.documents.mapNotNull { doc ->
+                        parseBibleNoteDoc(doc)
+                    }.sortedByDescending { it.updatedAtMillis }
+                }
+                .catch { error ->
+                    logStreamErrorIfActive(uid, error, OperationType.LIST, path)
+                    throw error
+                }
+        )
+    }
+
     suspend fun fetchBibleBookmarksOnce(uid: String): Result<List<SavedBibleVerse>> {
         val path = "users/$uid/bible_bookmarks"
         return try {
@@ -304,6 +325,23 @@ class BulletinRepository(
             val snapshot = db.collection("users").document(uid).collection("bible_highlights")
                 .get(Source.DEFAULT).await()
             val items = snapshot.documents.mapNotNull { parseBibleHighlightDoc(it) }
+                .sortedByDescending { it.updatedAtMillis }
+            Result.success(items)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun fetchBibleNotesOnce(uid: String): Result<List<BibleVerseNote>> {
+        val path = "users/$uid/bible_notes"
+        return try {
+            require(uid.isNotBlank())
+            val snapshot = db.collection("users").document(uid).collection("bible_notes")
+                .get(Source.DEFAULT).await()
+            val items = snapshot.documents.mapNotNull { parseBibleNoteDoc(it) }
                 .sortedByDescending { it.updatedAtMillis }
             Result.success(items)
         } catch (e: CancellationException) {
@@ -416,6 +454,57 @@ class BulletinRepository(
         }
     }
 
+    suspend fun upsertBibleNotes(items: List<BibleVerseNote>): Result<Unit> {
+        if (items.isEmpty()) return Result.success(Unit)
+        var path = "users/bible_notes"
+        return try {
+            val uid = requireUserId()
+            val col = db.collection("users").document(uid).collection("bible_notes")
+            path = col.path
+            items.chunked(BIBLE_SYNC_BATCH_LIMIT).forEach { chunk ->
+                val batch = db.batch()
+                var count = 0
+                chunk.forEach { item ->
+                    val payload = toBibleNotePayload(item) ?: return@forEach
+                    val docId = BibleVerseRepository.sanitizeBibleDocId(item.id)
+                    batch.set(col.document(docId), payload)
+                    count++
+                }
+                if (count > 0) batch.commit().await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteBibleNotes(ids: List<String>): Result<Unit> {
+        if (ids.isEmpty()) return Result.success(Unit)
+        var path = "users/bible_notes"
+        return try {
+            val uid = requireUserId()
+            val col = db.collection("users").document(uid).collection("bible_notes")
+            path = col.path
+            ids.distinct().chunked(BIBLE_SYNC_BATCH_LIMIT).forEach { chunk ->
+                val batch = db.batch()
+                chunk.forEach { rawId ->
+                    val docId = BibleVerseRepository.sanitizeBibleDocId(rawId)
+                    batch.delete(col.document(docId))
+                }
+                batch.commit().await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
     private fun parseBibleBookmarkDoc(doc: DocumentSnapshot): SavedBibleVerse? {
         val data = doc.data ?: return null
         val usfmBook = (data["usfmBook"] as? String)?.trim()?.uppercase().orEmpty()
@@ -473,6 +562,35 @@ class BulletinRepository(
         )
     }
 
+    private fun parseBibleNoteDoc(doc: DocumentSnapshot): BibleVerseNote? {
+        val data = doc.data ?: return null
+        val usfmBook = (data["usfmBook"] as? String)?.trim()?.uppercase().orEmpty()
+        val translationCode = (data["translationCode"] as? String)?.trim()?.uppercase()
+            ?.takeIf { it.isNotBlank() } ?: BibleTranslation.DEFAULT.code
+        val chapter = (data["chapter"] as? Number)?.toInt() ?: return null
+        val verseNumber = (data["verseNumber"] as? Number)?.toInt() ?: return null
+        val reference = (data["reference"] as? String)?.trim().orEmpty()
+        val text = (data["text"] as? String)?.trim().orEmpty()
+        val noteText = (data["noteText"] as? String)?.trim().orEmpty()
+        val updatedAtMillis = (data["updatedAtMillis"] as? Number)?.toLong() ?: 0L
+        if (usfmBook.length !in 2..10 || chapter !in 1..200 || verseNumber !in 1..200 ||
+            reference.isBlank() || text.isBlank() || noteText.isBlank()
+        ) {
+            return null
+        }
+        return BibleVerseNote(
+            id = BibleVerseRepository.buildVerseId(translationCode, usfmBook, chapter, verseNumber),
+            usfmBook = usfmBook,
+            chapter = chapter,
+            verseNumber = verseNumber,
+            reference = reference,
+            text = text,
+            translationCode = translationCode,
+            noteText = noteText.take(BibleVerseRepository.MAX_NOTE_TEXT_CHARS),
+            updatedAtMillis = updatedAtMillis
+        )
+    }
+
     private fun toBibleBookmarkPayload(item: SavedBibleVerse): Map<String, Any>? {
         val usfmBook = item.usfmBook.trim().uppercase()
         val translationCode = item.translationCode.trim().uppercase().ifBlank { BibleTranslation.DEFAULT.code }
@@ -510,6 +628,28 @@ class BulletinRepository(
             "text" to text,
             "translationCode" to translationCode,
             "colorCode" to validColor,
+            "updatedAtMillis" to item.updatedAtMillis.coerceIn(0L, 9_999_999_999_999L),
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+    }
+
+    private fun toBibleNotePayload(item: BibleVerseNote): Map<String, Any>? {
+        val usfmBook = item.usfmBook.trim().uppercase()
+        val translationCode = item.translationCode.trim().uppercase().ifBlank { BibleTranslation.DEFAULT.code }
+        val reference = item.reference.trim().take(120)
+        val text = item.text.trim().take(4000)
+        val noteText = item.noteText.trim().take(BibleVerseRepository.MAX_NOTE_TEXT_CHARS)
+        if (!usfmBook.matches(BIBLE_ALPHA_NUM_REGEX) || usfmBook.length !in 2..10) return null
+        if (!translationCode.matches(BIBLE_ALPHA_NUM_REGEX) || translationCode.length !in 1..16) return null
+        if (reference.isBlank() || text.isBlank() || noteText.isBlank()) return null
+        return mapOf(
+            "usfmBook" to usfmBook,
+            "chapter" to item.chapter.coerceIn(1, 200),
+            "verseNumber" to item.verseNumber.coerceIn(1, 200),
+            "reference" to reference,
+            "text" to text,
+            "translationCode" to translationCode,
+            "noteText" to noteText,
             "updatedAtMillis" to item.updatedAtMillis.coerceIn(0L, 9_999_999_999_999L),
             "updatedAt" to FieldValue.serverTimestamp()
         )
@@ -1285,8 +1425,7 @@ class BulletinRepository(
         fileSizeBytes: Long? = null,
         fileBase64: String? = null,
         parentReplyId: String? = null,
-        replyToAuthorName: String? = null,
-        discussionTitle: String? = null
+        replyToAuthorName: String? = null
     ): Result<Unit> {
         val cleanDiscussionId = discussionId.trim()
         var docPath = "$COLLECTION_DISCUSSIONS/$cleanDiscussionId/replies"

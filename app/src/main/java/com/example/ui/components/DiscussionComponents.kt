@@ -929,7 +929,7 @@ private fun DiscussionTreeReplyRow(
                     .filter { it.isNotBlank() }
                     .take(2)
                     .joinToString("") { it.first().uppercaseChar().toString() }
-                    .ifBlank { "ST" }
+                    .ifBlank { "AR" }
 
                 Column(
                     modifier = Modifier

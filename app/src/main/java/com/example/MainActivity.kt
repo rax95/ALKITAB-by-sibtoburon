@@ -13,78 +13,41 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.annotation.DrawableRes
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.EventNote
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.AutoStories
-import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.Campaign
-import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Forum
-import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.PhotoLibrary
-import androidx.compose.material.icons.filled.UploadFile
-import androidx.compose.material.icons.outlined.AutoStories
-import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Forum
-import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.PhotoLibrary
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -99,21 +62,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -138,13 +98,14 @@ import com.example.data.BulletinRepository
 import com.example.data.CustomBibleTranslation
 import com.example.data.CustomBibleTranslationManager
 import com.example.data.DriveHttpException
-import com.example.data.UiState
 import com.example.data.formatApkByteSize
 import com.example.data.isApkBackupAvailableForSession
 import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.ApiException
 import com.example.ui.auth.signOutUser
 import com.example.ui.components.AppUpdateAvailableDialog
+import com.example.ui.components.BibleBottomStudyBarState
+import com.example.ui.components.BibleBottomStudyOverlayBar
 import com.example.ui.components.ExpressiveFloatingNavBar
 import com.example.ui.components.ExpressiveFloatingNavRail
 import com.example.ui.components.ExpressiveNavItem
@@ -158,7 +119,6 @@ import com.example.ui.screens.PedomanHarianScreen
 import com.example.ui.screens.ProfileAdminScreen
 import com.example.ui.theme.BuletinSibTheme
 import com.example.ui.theme.ExpressiveMotion
-import com.example.ui.theme.expressivePressScale
 import com.example.viewmodel.BulletinViewModel
 import com.example.viewmodel.GeminiAssistantViewModel
 import com.google.firebase.Firebase
@@ -168,7 +128,6 @@ import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -503,13 +462,55 @@ private fun BuletinMainShell(
     val isPostingDiscussionReply by viewModel.isPostingDiscussionReply.collectAsStateWithLifecycle()
     val bibleBookmarks by viewModel.bibleBookmarks.collectAsStateWithLifecycle()
     val bibleHighlights by viewModel.bibleHighlights.collectAsStateWithLifecycle()
+    val bibleNotes by viewModel.bibleNotes.collectAsStateWithLifecycle()
     val isBibleCloudSynced by viewModel.isBibleCloudSynced.collectAsStateWithLifecycle()
     val customBibleTranslations by viewModel.customBibleTranslations.collectAsStateWithLifecycle()
 
     var currentTab by rememberSaveable { mutableStateOf(initialTab) }
+    var isBibleFullscreen by rememberSaveable { mutableStateOf(false) }
+    var bibleStudyBarState by remember { mutableStateOf<BibleBottomStudyBarState?>(null) }
+    var lastBibleStudyBarState by remember { mutableStateOf<BibleBottomStudyBarState?>(null) }
+    val activeBibleFullscreen = isBibleFullscreen && currentTab == BulletinTab.BIBLE
+    val view = LocalView.current
     val isGuest = currentUser == null
     val visibleTabs = remember { BulletinTab.entries }
     var focusedDiscussionId by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(bibleStudyBarState) {
+        if (bibleStudyBarState != null) {
+            lastBibleStudyBarState = bibleStudyBarState
+        }
+    }
+
+    LaunchedEffect(currentTab) {
+        if (currentTab != BulletinTab.BIBLE) {
+            if (isBibleFullscreen) {
+                isBibleFullscreen = false
+            }
+            bibleStudyBarState = null
+        }
+    }
+
+    DisposableEffect(activeBibleFullscreen, view) {
+        val window = ApkDriveBackupManager.findActivity(view.context)?.window
+        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        if (controller != null) {
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            if (activeBibleFullscreen) {
+                controller.hide(WindowInsetsCompat.Type.systemBars())
+            } else {
+                controller.show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+        onDispose {
+            val disposeWindow = ApkDriveBackupManager.findActivity(view.context)?.window
+            disposeWindow?.let {
+                WindowCompat.getInsetsController(it, view)
+                    .show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+    }
 
     // Drive Backup, Bible Translation Upload & Active Users Modal States
     var apkBackupState by remember { mutableStateOf<ApkDriveBackupState>(ApkDriveBackupState.Idle) }
@@ -648,13 +649,15 @@ private fun BuletinMainShell(
             BibleDriveBackupManager.uploadBackupToGoogleDrive(
                 accessToken = accessToken,
                 bookmarks = bibleBookmarks,
-                highlights = bibleHighlights
+                highlights = bibleHighlights,
+                notes = bibleNotes,
+                accountEmail = currentUser?.email
             ).onSuccess { success ->
                 bibleDriveBackupState = success
                 viewModel.showSnackbar(
                     AppLanguageManager.tr(
-                        "Sandaran Alkitab disimpan ke Google Drive (${success.bookmarkCount} penanda, ${success.highlightCount} sorotan).",
-                        "Bible backup saved to Google Drive (${success.bookmarkCount} bookmarks, ${success.highlightCount} highlights)."
+                        "Sandaran Alkitab disimpan ke Google Drive (${success.bookmarkCount} penanda, ${success.highlightCount} sorotan, ${success.noteCount} nota).",
+                        "Bible backup saved to Google Drive (${success.bookmarkCount} bookmarks, ${success.highlightCount} highlights, ${success.noteCount} notes)."
                     )
                 )
             }.onFailure { err ->
@@ -662,8 +665,8 @@ private fun BuletinMainShell(
                     ApkDriveBackupManager.clearCachedToken(context, accessToken)
                 }
                 val msg = err.localizedMessage ?: AppLanguageManager.tr(
-                    "Gagal menyandar penanda & sorotan Alkitab ke Google Drive.",
-                    "Failed to back up Bible bookmarks & highlights to Google Drive."
+                    "Gagal menyandar penanda, sorotan & nota Alkitab ke Google Drive.",
+                    "Failed to back up Bible bookmarks, highlights & notes to Google Drive."
                 )
                 bibleDriveBackupState = BibleDriveBackupState.Error(msg)
                 viewModel.showSnackbar(msg)
@@ -674,21 +677,26 @@ private fun BuletinMainShell(
     fun startBibleDriveRestoreWithToken(accessToken: String) {
         scope.launch {
             bibleDriveRestoreState = BibleDriveRestoreState.Restoring
-            BibleDriveBackupManager.restoreBackupFromGoogleDrive(accessToken)
+            BibleDriveBackupManager.restoreBackupFromGoogleDrive(
+                accessToken = accessToken,
+                accountEmail = currentUser?.email
+            )
                 .onSuccess { payload ->
-                    val (totalBookmarks, totalHighlights) = viewModel.applyRestoredBibleData(
+                    val (totalBookmarks, totalHighlights, totalNotes) = viewModel.applyRestoredBibleData(
                         restoredBookmarks = payload.bookmarks,
-                        restoredHighlights = payload.highlights
+                        restoredHighlights = payload.highlights,
+                        restoredNotes = payload.notes
                     )
                     bibleDriveRestoreState = BibleDriveRestoreState.Success(
                         bookmarkCount = totalBookmarks,
                         highlightCount = totalHighlights,
+                        noteCount = totalNotes,
                         restoredAtMillis = System.currentTimeMillis()
                     )
                     viewModel.showSnackbar(
                         AppLanguageManager.tr(
-                            "Dipulihkan dari Google Drive: $totalBookmarks penanda, $totalHighlights sorotan.",
-                            "Restored from Google Drive: $totalBookmarks bookmarks, $totalHighlights highlights."
+                            "Dipulihkan dari Google Drive: $totalBookmarks penanda, $totalHighlights sorotan, $totalNotes nota.",
+                            "Restored from Google Drive: $totalBookmarks bookmarks, $totalHighlights highlights, $totalNotes notes."
                         )
                     )
                 }.onFailure { err ->
@@ -1187,18 +1195,36 @@ private fun BuletinMainShell(
         val isExpandedScreen = maxWidth >= 840.dp
 
         Scaffold(
-            contentWindowInsets = WindowInsets.safeDrawing.exclude(WindowInsets.ime),
+            contentWindowInsets = if (activeBibleFullscreen) {
+                WindowInsets(0, 0, 0, 0)
+            } else {
+                WindowInsets.safeDrawing.exclude(WindowInsets.ime)
+            },
             containerColor = MaterialTheme.colorScheme.background,
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             bottomBar = {
-                if (!useNavRail) {
-                    ExpressiveFloatingNavBar(
-                        items = navItems,
-                        selectedId = currentTab,
-                        onSelect = { tab ->
-                            currentTab = tab
+                if (!useNavRail && !activeBibleFullscreen) {
+                    Box(contentAlignment = Alignment.Center) {
+                        ExpressiveFloatingNavBar(
+                            items = navItems,
+                            selectedId = currentTab,
+                            onSelect = { tab ->
+                                currentTab = tab
+                            }
+                        )
+                        AnimatedVisibility(
+                            visible = bibleStudyBarState != null && currentTab == BulletinTab.BIBLE,
+                            enter = fadeIn(ExpressiveMotion.effectsDefault()) +
+                                slideInVertically(ExpressiveMotion.spatialFast()) { it / 2 },
+                            exit = fadeOut(tween(durationMillis = 140)) +
+                                slideOutVertically(tween(durationMillis = 140)) { it / 2 }
+                        ) {
+                            val displayState = bibleStudyBarState ?: lastBibleStudyBarState
+                            if (displayState != null) {
+                                BibleBottomStudyOverlayBar(state = displayState)
+                            }
                         }
-                    )
+                    }
                 }
             }
         ) { innerPadding ->
@@ -1208,7 +1234,7 @@ private fun BuletinMainShell(
                     .padding(innerPadding)
                     .consumeWindowInsets(innerPadding)
             ) {
-                if (useNavRail) {
+                if (useNavRail && !activeBibleFullscreen) {
                     ExpressiveFloatingNavRail(
                         items = navItems,
                         selectedId = currentTab,
@@ -1225,6 +1251,7 @@ private fun BuletinMainShell(
                         .fillMaxHeight()
                         .imePadding()
                 ) {
+                    SelectionContainer(modifier = Modifier.fillMaxSize()) {
                     AnimatedContent(
                         targetState = currentTab,
                         transitionSpec = {
@@ -1241,8 +1268,10 @@ private fun BuletinMainShell(
                                 verseAiState = bibleVerseAiState,
                                 syncedSavedVerses = if (!isGuest && (isBibleCloudSynced || bibleBookmarks.isNotEmpty())) bibleBookmarks else null,
                                 syncedHighlights = if (!isGuest && (isBibleCloudSynced || bibleHighlights.isNotEmpty())) bibleHighlights else null,
+                                syncedNotes = if (!isGuest && (isBibleCloudSynced || bibleNotes.isNotEmpty())) bibleNotes else null,
                                 onSyncBookmarksChange = viewModel::syncBibleBookmarksChange,
                                 onSyncHighlightsChange = viewModel::syncBibleHighlightsChange,
+                                onSyncNotesChange = viewModel::syncBibleNotesChange,
                                 onExplainVerse = geminiViewModel::explainBibleVerse,
                                 onClearVerseAi = geminiViewModel::clearBibleVerseAiState,
                                 onShowMessage = viewModel::showSnackbar,
@@ -1251,7 +1280,10 @@ private fun BuletinMainShell(
                                 onDownloadCustomTranslation = ::handleDownloadCustomTranslation,
                                 onAdminUploadBibleTranslationClick = if (isAdmin) {
                                     { currentTab = BulletinTab.ACCOUNT }
-                                } else null
+                                } else null,
+                                isFullscreen = activeBibleFullscreen,
+                                onSetFullscreen = { isBibleFullscreen = it },
+                                onStudyBarStateChange = { bibleStudyBarState = it }
                             )
                         }
 
@@ -1357,6 +1389,7 @@ private fun BuletinMainShell(
                                 onBackupApkToDrive = { triggerApkDriveBackup() },
                                 bibleBookmarkCount = bibleBookmarks.size,
                                 bibleHighlightCount = bibleHighlights.size,
+                                bibleNoteCount = bibleNotes.size,
                                 isBibleCloudSynced = isBibleCloudSynced,
                                 bibleDriveBackupState = bibleDriveBackupState,
                                 bibleDriveRestoreState = bibleDriveRestoreState,
@@ -1394,6 +1427,22 @@ private fun BuletinMainShell(
                             )
                         }
                     }
+                    }
+                    }
+                    if (useNavRail || activeBibleFullscreen) {
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = bibleStudyBarState != null && currentTab == BulletinTab.BIBLE,
+                            enter = fadeIn(ExpressiveMotion.effectsDefault()) +
+                                slideInVertically(ExpressiveMotion.spatialFast()) { it / 2 },
+                            exit = fadeOut(tween(durationMillis = 140)) +
+                                slideOutVertically(tween(durationMillis = 140)) { it / 2 },
+                            modifier = Modifier.align(Alignment.BottomCenter)
+                        ) {
+                            val displayState = bibleStudyBarState ?: lastBibleStudyBarState
+                            if (displayState != null) {
+                                BibleBottomStudyOverlayBar(state = displayState)
+                            }
+                        }
                     }
                 }
             }

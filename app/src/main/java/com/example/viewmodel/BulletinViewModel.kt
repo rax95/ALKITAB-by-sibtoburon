@@ -10,12 +10,14 @@ import com.example.data.AdminMember
 import com.example.data.AppVersionConfig
 import com.example.data.WebAppConfig
 import com.example.data.BibleVerseHighlight
+import com.example.data.BibleVerseNote
 import com.example.data.BibleVerseRepository
 import com.example.data.BulletinRepository
 import com.example.data.CustomBibleTranslation
 import com.example.data.SavedBibleVerse
 import com.example.data.mergeBibleBookmarks
 import com.example.data.mergeBibleHighlights
+import com.example.data.mergeBibleNotes
 import com.example.data.summarizeActiveUsers
 import com.example.data.DiscussionPost
 import com.example.data.DiscussionReply
@@ -82,6 +84,9 @@ class BulletinViewModel(
     private val _bibleHighlights = MutableStateFlow<List<BibleVerseHighlight>>(emptyList())
     val bibleHighlights: StateFlow<List<BibleVerseHighlight>> = _bibleHighlights.asStateFlow()
 
+    private val _bibleNotes = MutableStateFlow<List<BibleVerseNote>>(emptyList())
+    val bibleNotes: StateFlow<List<BibleVerseNote>> = _bibleNotes.asStateFlow()
+
     private val _isBibleCloudSynced = MutableStateFlow(false)
     val isBibleCloudSynced: StateFlow<Boolean> = _isBibleCloudSynced.asStateFlow()
 
@@ -90,12 +95,16 @@ class BulletinViewModel(
 
     init {
         val ctx = appContext?.applicationContext ?: appContext
+        val scopedUid = if (!isGuest && !currentUserId.isNullOrBlank()) currentUserId else null
+        BibleVerseRepository.setActiveUserScope(ctx, scopedUid)
         if (ctx != null) {
             viewModelScope.launch(Dispatchers.IO) {
-                val localBookmarks = BibleVerseRepository.getSavedVerses(ctx)
-                val localHighlights = BibleVerseRepository.getHighlights(ctx)
+                val localBookmarks = BibleVerseRepository.getSavedVerses(ctx, scopedUid)
+                val localHighlights = BibleVerseRepository.getHighlights(ctx, scopedUid)
+                val localNotes = BibleVerseRepository.getNotes(ctx, scopedUid)
                 _bibleBookmarks.value = localBookmarks
                 _bibleHighlights.value = localHighlights
+                _bibleNotes.value = localNotes
             }
         }
         if (!isGuest && !currentUserId.isNullOrBlank()) {
@@ -113,18 +122,24 @@ class BulletinViewModel(
     private fun startBibleAutoSync(uid: String, ctx: Context?) {
         viewModelScope.launch {
             val localBookmarks = if (ctx != null) {
-                withContext(Dispatchers.IO) { BibleVerseRepository.getSavedVerses(ctx) }
+                withContext(Dispatchers.IO) { BibleVerseRepository.getSavedVerses(ctx, uid) }
             } else {
                 emptyList()
             }
             val localHighlights = if (ctx != null) {
-                withContext(Dispatchers.IO) { BibleVerseRepository.getHighlights(ctx) }
+                withContext(Dispatchers.IO) { BibleVerseRepository.getHighlights(ctx, uid) }
+            } else {
+                emptyList()
+            }
+            val localNotes = if (ctx != null) {
+                withContext(Dispatchers.IO) { BibleVerseRepository.getNotes(ctx, uid) }
             } else {
                 emptyList()
             }
 
             val remoteBookmarks = repository.fetchBibleBookmarksOnce(uid).getOrNull()
             val remoteHighlights = repository.fetchBibleHighlightsOnce(uid).getOrNull()
+            val remoteNotes = repository.fetchBibleNotesOnce(uid).getOrNull()
 
             if (remoteBookmarks != null) {
                 val mergedBookmarks = mergeBibleBookmarks(remoteBookmarks, localBookmarks)
@@ -135,7 +150,7 @@ class BulletinViewModel(
                 }
                 if (ctx != null) {
                     withContext(Dispatchers.IO) {
-                        BibleVerseRepository.replaceSavedVerses(ctx, mergedBookmarks)
+                        BibleVerseRepository.replaceSavedVerses(ctx, mergedBookmarks, uid)
                     }
                 }
                 _bibleBookmarks.value = mergedBookmarks
@@ -153,7 +168,7 @@ class BulletinViewModel(
                 }
                 if (ctx != null) {
                     withContext(Dispatchers.IO) {
-                        BibleVerseRepository.replaceHighlights(ctx, mergedHighlights)
+                        BibleVerseRepository.replaceHighlights(ctx, mergedHighlights, uid)
                     }
                 }
                 _bibleHighlights.value = mergedHighlights
@@ -162,8 +177,26 @@ class BulletinViewModel(
                 }
             }
 
+            if (remoteNotes != null) {
+                val mergedNotes = mergeBibleNotes(remoteNotes, localNotes)
+                val remoteById = remoteNotes.associateBy { it.id }
+                val toPush = mergedNotes.filter { item ->
+                    val remote = remoteById[item.id]
+                    remote == null || item.updatedAtMillis > remote.updatedAtMillis || item.noteText != remote.noteText
+                }
+                if (ctx != null) {
+                    withContext(Dispatchers.IO) {
+                        BibleVerseRepository.replaceNotes(ctx, mergedNotes, uid)
+                    }
+                }
+                _bibleNotes.value = mergedNotes
+                if (toPush.isNotEmpty()) {
+                    repository.upsertBibleNotes(toPush)
+                }
+            }
+
             initialBibleSyncComplete = true
-            _isBibleCloudSynced.value = remoteBookmarks != null && remoteHighlights != null
+            _isBibleCloudSynced.value = remoteBookmarks != null && remoteHighlights != null && remoteNotes != null
 
             launch {
                 repository.observeBibleBookmarks(uid)
@@ -172,7 +205,7 @@ class BulletinViewModel(
                         if (!initialBibleSyncComplete) return@collect
                         if (ctx != null) {
                             withContext(Dispatchers.IO) {
-                                BibleVerseRepository.replaceSavedVerses(ctx, cloudBookmarks)
+                                BibleVerseRepository.replaceSavedVerses(ctx, cloudBookmarks, uid)
                             }
                         }
                         _bibleBookmarks.value = cloudBookmarks
@@ -187,10 +220,25 @@ class BulletinViewModel(
                         if (!initialBibleSyncComplete) return@collect
                         if (ctx != null) {
                             withContext(Dispatchers.IO) {
-                                BibleVerseRepository.replaceHighlights(ctx, cloudHighlights)
+                                BibleVerseRepository.replaceHighlights(ctx, cloudHighlights, uid)
                             }
                         }
                         _bibleHighlights.value = cloudHighlights
+                        _isBibleCloudSynced.value = true
+                    }
+            }
+
+            launch {
+                repository.observeBibleNotes(uid)
+                    .catch { error -> unwrapOrRethrow("bible_notes", error) }
+                    .collect { cloudNotes ->
+                        if (!initialBibleSyncComplete) return@collect
+                        if (ctx != null) {
+                            withContext(Dispatchers.IO) {
+                                BibleVerseRepository.replaceNotes(ctx, cloudNotes, uid)
+                            }
+                        }
+                        _bibleNotes.value = cloudNotes
                         _isBibleCloudSynced.value = true
                     }
             }
@@ -243,24 +291,50 @@ class BulletinViewModel(
         }
     }
 
+    fun syncBibleNotesChange(
+        updatedList: List<BibleVerseNote>,
+        addedOrUpdated: List<BibleVerseNote>,
+        removedIds: List<String>
+    ) {
+        _bibleNotes.value = updatedList
+        if (isGuest || currentUserId.isNullOrBlank()) return
+        viewModelScope.launch {
+            if (addedOrUpdated.isNotEmpty()) {
+                repository.upsertBibleNotes(addedOrUpdated)
+                    .onFailure { err ->
+                        Log.w(TAG, "Auto-sync nota gagal: ${err.message}")
+                    }
+            }
+            if (removedIds.isNotEmpty()) {
+                repository.deleteBibleNotes(removedIds)
+                    .onFailure { err ->
+                        Log.w(TAG, "Padam nota cloud gagal: ${err.message}")
+                    }
+            }
+        }
+    }
+
     suspend fun applyRestoredBibleData(
         restoredBookmarks: List<SavedBibleVerse>,
-        restoredHighlights: List<BibleVerseHighlight>
-    ): Pair<Int, Int> {
+        restoredHighlights: List<BibleVerseHighlight>,
+        restoredNotes: List<BibleVerseNote> = emptyList()
+    ): Triple<Int, Int, Int> {
         val ctx = appContext?.applicationContext ?: appContext
-        val currentBookmarks = _bibleBookmarks.value
-        val currentHighlights = _bibleHighlights.value
-        val mergedBookmarks = mergeBibleBookmarks(currentBookmarks, restoredBookmarks)
-        val mergedHighlights = mergeBibleHighlights(currentHighlights, restoredHighlights)
+        val scopedUid = if (!isGuest && !currentUserId.isNullOrBlank()) currentUserId else null
+        val mergedBookmarks = mergeBibleBookmarks(_bibleBookmarks.value, restoredBookmarks)
+        val mergedHighlights = mergeBibleHighlights(_bibleHighlights.value, restoredHighlights)
+        val mergedNotes = mergeBibleNotes(_bibleNotes.value, restoredNotes)
 
         if (ctx != null) {
             withContext(Dispatchers.IO) {
-                BibleVerseRepository.replaceSavedVerses(ctx, mergedBookmarks)
-                BibleVerseRepository.replaceHighlights(ctx, mergedHighlights)
+                BibleVerseRepository.replaceSavedVerses(ctx, mergedBookmarks, scopedUid)
+                BibleVerseRepository.replaceHighlights(ctx, mergedHighlights, scopedUid)
+                BibleVerseRepository.replaceNotes(ctx, mergedNotes, scopedUid)
             }
         }
         _bibleBookmarks.value = mergedBookmarks
         _bibleHighlights.value = mergedHighlights
+        _bibleNotes.value = mergedNotes
 
         if (!isGuest && !currentUserId.isNullOrBlank()) {
             if (mergedBookmarks.isNotEmpty()) {
@@ -269,8 +343,11 @@ class BulletinViewModel(
             if (mergedHighlights.isNotEmpty()) {
                 repository.upsertBibleHighlights(mergedHighlights)
             }
+            if (mergedNotes.isNotEmpty()) {
+                repository.upsertBibleNotes(mergedNotes)
+            }
         }
-        return mergedBookmarks.size to mergedHighlights.size
+        return Triple(mergedBookmarks.size, mergedHighlights.size, mergedNotes.size)
     }
 
     fun touchActiveSession(minIntervalMillis: Long = 5L * 60L * 1000L) {
@@ -567,7 +644,7 @@ class BulletinViewModel(
         onComplete: () -> Unit = {}
     ) {
         runMutation(
-            successMessage = AppLanguageManager.tr("Profil jemaat berjaya disimpan.", "Member profile saved successfully."),
+            successMessage = AppLanguageManager.tr("Profil pengguna berjaya disimpan.", "User profile saved successfully."),
             onComplete = onComplete
         ) {
             repository.saveUserProfile(displayName, fellowshipGroup, userProfile.value, userEmail)
@@ -781,10 +858,6 @@ class BulletinViewModel(
         viewModelScope.launch {
             _isPostingDiscussionReply.value = true
             try {
-                val discussionTitle = (discussionsState.value as? UiState.Success)
-                    ?.data
-                    ?.firstOrNull { it.id == discussionId }
-                    ?.title
                 val result = repository.createDiscussionReply(
                     discussionId = discussionId,
                     authorName = resolveDiscussionAuthorName(),
@@ -795,8 +868,7 @@ class BulletinViewModel(
                     fileSizeBytes = fileSizeBytes,
                     fileBase64 = cleanFile,
                     parentReplyId = parentReplyId,
-                    replyToAuthorName = replyToAuthorName,
-                    discussionTitle = discussionTitle
+                    replyToAuthorName = replyToAuthorName
                 )
                 result.onSuccess {
                     onComplete()

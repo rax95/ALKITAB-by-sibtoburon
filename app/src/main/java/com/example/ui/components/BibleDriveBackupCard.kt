@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.StickyNote2
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -52,6 +53,8 @@ import java.util.Locale
 fun BibleDriveBackupCard(
     bookmarkCount: Int,
     highlightCount: Int,
+    noteCount: Int = 0,
+    accountEmail: String? = null,
     isCloudSynced: Boolean,
     backupState: BibleDriveBackupState,
     restoreState: BibleDriveRestoreState,
@@ -107,12 +110,21 @@ fun BibleDriveBackupCard(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = tr(
-                            "Firebase auto-segerak & sandaran Google Drive",
-                            "Auto-synced with Firebase & Google Drive backup"
-                        ),
+                        text = if (!accountEmail.isNullOrBlank()) {
+                            tr(
+                                "Peribadi untuk $accountEmail",
+                                "Private to $accountEmail"
+                            )
+                        } else {
+                            tr(
+                                "Auto-segerak & sandaran Google Drive per pengguna",
+                                "Per-user auto-sync & Google Drive backup"
+                            )
+                        },
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -128,10 +140,10 @@ fun BibleDriveBackupCard(
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                     modifier = Modifier.weight(1f)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Bookmark,
@@ -139,20 +151,18 @@ fun BibleDriveBackupCard(
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(18.dp)
                         )
-                        Column {
-                            Text(
-                                text = bookmarkCount.toString(),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = tr("Penanda", "Bookmarks"),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                        Text(
+                            text = bookmarkCount.toString(),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = tr("Penanda", "Bookmarks"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
 
@@ -161,10 +171,10 @@ fun BibleDriveBackupCard(
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                     modifier = Modifier.weight(1f)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Filled.BorderColor,
@@ -172,20 +182,49 @@ fun BibleDriveBackupCard(
                             tint = MaterialTheme.colorScheme.tertiary,
                             modifier = Modifier.size(18.dp)
                         )
-                        Column {
-                            Text(
-                                text = highlightCount.toString(),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = tr("Sorotan", "Highlights"),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                        Text(
+                            text = highlightCount.toString(),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = tr("Sorotan", "Highlights"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.StickyNote2,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = noteCount.toString(),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = tr("Nota", "Notes"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
@@ -218,13 +257,13 @@ fun BibleDriveBackupCard(
                     Text(
                         text = if (isCloudSynced) {
                             tr(
-                                "Auto-segerak Firebase aktif untuk akaun ini.",
-                                "Firebase auto-sync is active for this account."
+                                "Auto-segerak penanda, sorotan & nota aktif untuk akaun ini.",
+                                "Auto-sync for bookmarks, highlights & notes is active for this account."
                             )
                         } else {
                             tr(
-                                "Menyegerakkan penanda & sorotan dengan Firebase...",
-                                "Syncing bookmarks & highlights with Firebase..."
+                                "Menyegerakkan penanda, sorotan & nota dengan Firebase...",
+                                "Syncing bookmarks, highlights & notes with Firebase..."
                             )
                         },
                         style = MaterialTheme.typography.labelMedium,
@@ -337,8 +376,8 @@ fun BibleDriveBackupCard(
                         ) {
                             Text(
                                 text = tr(
-                                    "Sandaran berjaya ($timeLabel): ${backupState.bookmarkCount} penanda, ${backupState.highlightCount} sorotan.",
-                                    "Backed up ($timeLabel): ${backupState.bookmarkCount} bookmarks, ${backupState.highlightCount} highlights."
+                                    "Sandaran berjaya ($timeLabel): ${backupState.bookmarkCount} penanda, ${backupState.highlightCount} sorotan, ${backupState.noteCount} nota.",
+                                    "Backed up ($timeLabel): ${backupState.bookmarkCount} bookmarks, ${backupState.highlightCount} highlights, ${backupState.noteCount} notes."
                                 ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer
@@ -403,8 +442,8 @@ fun BibleDriveBackupCard(
                     ) {
                         Text(
                             text = tr(
-                                "Dipulihkan ($timeLabel): ${restoreState.bookmarkCount} penanda, ${restoreState.highlightCount} sorotan digabungkan.",
-                                "Restored ($timeLabel): ${restoreState.bookmarkCount} bookmarks, ${restoreState.highlightCount} highlights merged."
+                                "Dipulihkan ($timeLabel): ${restoreState.bookmarkCount} penanda, ${restoreState.highlightCount} sorotan, ${restoreState.noteCount} nota digabungkan.",
+                                "Restored ($timeLabel): ${restoreState.bookmarkCount} bookmarks, ${restoreState.highlightCount} highlights, ${restoreState.noteCount} notes merged."
                             ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onTertiaryContainer,
